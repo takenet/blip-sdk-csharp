@@ -25,6 +25,17 @@ namespace Take.Blip.Builder.Actions.ExecuteScriptV2
         private readonly ILogger _logger;
         private readonly IBlipLogger _blipMonitoringLogger;
 
+        private const V8ScriptEngineFlags ENGINE_FLAGS =
+            V8ScriptEngineFlags.AddPerformanceObject |
+            V8ScriptEngineFlags.EnableTaskPromiseConversion |
+            V8ScriptEngineFlags.UseSynchronizationContexts |
+            V8ScriptEngineFlags.EnableStringifyEnhancements |
+            V8ScriptEngineFlags.EnableDateTimeConversion |
+            V8ScriptEngineFlags.EnableValueTaskPromiseConversion |
+            V8ScriptEngineFlags.HideHostExceptions;
+
+        private readonly V8RuntimePool _runtimePool;
+
         private static readonly string[] OUTPUT_PARAMETERS_NAME = new string[] { nameof(ExecuteScriptV2Settings.OutputVariable).ToCamelCase() };
 
         /// <inheritdoc />
@@ -33,8 +44,20 @@ namespace Take.Blip.Builder.Actions.ExecuteScriptV2
             IHttpClient httpClient,
             ILogger logger,
             IBlipLogger? blipMonitoringLogger = null)
+            : this(configuration, httpClient, logger, V8RuntimePool.Shared, blipMonitoringLogger)
+        {
+        }
+
+        /// <summary>With its own pool of runtimes, for tests.</summary>
+        internal ExecuteScriptV2Action(
+            IConfiguration configuration,
+            IHttpClient httpClient,
+            ILogger logger,
+            V8RuntimePool runtimePool,
+            IBlipLogger? blipMonitoringLogger = null)
             : base(nameof(ExecuteScriptV2), OUTPUT_PARAMETERS_NAME)
         {
+            _runtimePool = runtimePool;
             HostSettings.CustomAttributeLoader = new LowerCaseMembersLoader();
 
             _configuration = configuration;
@@ -48,19 +71,22 @@ namespace Take.Blip.Builder.Actions.ExecuteScriptV2
             CancellationToken cancellationToken)
         {
             var sw = Stopwatch.StartNew();
+            V8RuntimePool.Lease lease = null;
+            var healthy = false;
             try
             {
                 var arguments = await GetScriptArgumentsAsync(context, settings, cancellationToken);
 
-                using var engine = new V8ScriptEngine(
-                    V8ScriptEngineFlags.AddPerformanceObject |
-                    V8ScriptEngineFlags.EnableTaskPromiseConversion |
-                    V8ScriptEngineFlags.UseSynchronizationContexts |
-                    V8ScriptEngineFlags.EnableStringifyEnhancements |
-                    V8ScriptEngineFlags.EnableDateTimeConversion |
-                    V8ScriptEngineFlags.EnableValueTaskPromiseConversion |
-                    V8ScriptEngineFlags.HideHostExceptions
-                );
+                // With runtime reuse, the engine (a new context) is created in a runtime of the bot and
+                // user's, kept for a few scripts (V8RuntimePool); otherwise in a new runtime, as before.
+                if (_configuration.ExecuteScriptV2RuntimeReuse)
+                {
+                    lease = _runtimePool.Rent(V8RuntimePool.KeyOf(context));
+                }
+
+                using var engine = lease != null
+                    ? lease.Runtime.CreateScriptEngine(ENGINE_FLAGS)
+                    : new V8ScriptEngine(ENGINE_FLAGS);
 
                 engine.DocumentSettings.AccessFlags |= DocumentAccessFlags.AllowCategoryMismatch;
                 engine.MaxRuntimeHeapSize =
@@ -100,6 +126,7 @@ namespace Take.Blip.Builder.Actions.ExecuteScriptV2
                     ["captureExceptions"] = settings.CaptureExceptions,
                     ["elapsedMilliseconds"] = sw.ElapsedMilliseconds,
                 }, sensitiveData);
+                healthy = true;
             }
             catch (Exception ex)
             {
@@ -133,6 +160,12 @@ namespace Take.Blip.Builder.Actions.ExecuteScriptV2
                                         "An error occurred while executing the script.";
                     }
                 }
+            }
+            finally
+            {
+                // A runtime goes back only after a script that ended well; any failure drops it.
+                _runtimePool.Return(lease, healthy,
+                    (ulong)_configuration.ExecuteScriptV2MaxRuntimeHeapSize);
             }
         }
 

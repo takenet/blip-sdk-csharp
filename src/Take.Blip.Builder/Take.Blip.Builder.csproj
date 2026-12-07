@@ -31,4 +31,7 @@
     <Folder Include="Actions\CreateTicket" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Take.Blip.Builder.UnitTests" />
+  </ItemGroup>
 </Project>

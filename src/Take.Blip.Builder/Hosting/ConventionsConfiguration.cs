@@ -38,6 +38,8 @@ namespace Take.Blip.Builder.Hosting
 
         public TimeSpan ExecuteScriptV2Timeout => TimeSpan.FromSeconds(10);
 
+        public virtual bool ExecuteScriptV2RuntimeReuse => false;
+
         public TimeSpan ExecuteScriptTimeout => TimeSpan.FromSeconds(5);
 
         public string InternalUris => "http.msging.net";
