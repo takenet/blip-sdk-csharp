@@ -44,6 +44,13 @@ namespace Take.Blip.Builder.Hosting
 
         long ExecuteScriptV2MaxRuntimeStackUsage { get; }
 
+        /// <summary>
+        /// Reuse V8 runtimes in ExecuteScriptV2 (<see cref="Actions.ExecuteScriptV2.V8RuntimePool"/>):
+        /// a runtime serves up to ten scripts of the same bot and user, one at a time, each in a new
+        /// context. Off by default.
+        /// </summary>
+        bool ExecuteScriptV2RuntimeReuse => false;
+
         Dictionary<string, string> ProcessCommandMetadatasToInsert { get; }
     }
 }
