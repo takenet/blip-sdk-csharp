@@ -71,7 +71,7 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
                 block.SelectToken("outputActions[0].settings.processSavedCardResponse").Value<bool>().ShouldBeTrue();
                 block.SelectToken("outputActions[0].conditions[0].comparison").Value<string>().ShouldBe("exists");
                 block.SelectToken("input.conditions[0].variable").Value<string>().ShouldBe("payment@awaitInput");
-                block.SelectToken("outputs[2].stateId").Value<string>().ShouldBe("fallback");
+                block.SelectToken("outputs[3].stateId").Value<string>().ShouldBe("fallback");
                 block.ToString().ShouldNotContain("ExecuteScript");
                 block.ToString().ShouldNotContain("ProcessCommand");
                 block.ToString().ShouldNotContain("http");
@@ -79,6 +79,37 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
 
             FixtureLoader.ReadObject(REFERENCE_FILE).SelectToken("inputActions[0].settings.notificationScope").Value<string>().ShouldBe("until_24h");
             FixtureLoader.ReadObject(IN_BLOCK_REFERENCE_FILE).SelectToken("inputActions[0].settings.notificationScope").Value<string>().ShouldBe("in_block");
+        }
+
+        [Fact]
+        public void ReferenceBlockOutputsShouldBeInOrder()
+        {
+            foreach (var file in new[] { REFERENCE_FILE, IN_BLOCK_REFERENCE_FILE })
+            {
+                // Arrange
+                var block = FixtureLoader.ReadObject(file);
+
+                // Act
+                var outputs = block.ToObject<State>().Outputs;
+
+                // Assert
+                outputs.Length.ShouldBe(4);
+                outputs[0].Order.ShouldBe(0);
+                outputs[0].StateId.ShouldBe(PAYMENT_STATE_ID);
+                outputs[0].Conditions.Length.ShouldBe(1);
+                JObject.FromObject(outputs[0].Conditions[0]).ToString(Formatting.None)
+                    .ShouldBe(JObject.FromObject(block.ToObject<State>().Input.Conditions[0]).ToString(Formatting.None));
+                outputs[1].Order.ShouldBe(1);
+                outputs[1].StateId.ShouldBe("error-output");
+                outputs[1].Conditions[0].Variable.ShouldBe("payment@status");
+                outputs[1].Conditions[0].Values.ShouldBe(new[] { "error" });
+                outputs[2].Order.ShouldBe(2);
+                outputs[2].StateId.ShouldBe("success-output");
+                outputs[2].Conditions[0].Values.ShouldBe(new[] { "sent", "card_payment_requested" });
+                outputs[3].Order.ShouldBe(3);
+                outputs[3].StateId.ShouldBe("fallback");
+                outputs[3].Conditions.ShouldBeNull();
+            }
         }
 
         [Fact]
