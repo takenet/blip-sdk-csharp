@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Lime.Messaging.Contents;
@@ -95,6 +96,8 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
 
                 // Assert
                 outputs.Length.ShouldBe(4);
+                ((JObject)block["outputs"][0]).Properties().Select(property => property.Name).ShouldBe(new[] { "conditions", "stateId" });
+                block.SelectToken("outputs[0].conditions[0].values[0]").Type.ShouldBe(JTokenType.String);
                 outputs[0].Order.ShouldBe(0);
                 outputs[0].StateId.ShouldBe(PAYMENT_STATE_ID);
                 outputs[0].Conditions.Length.ShouldBe(1);

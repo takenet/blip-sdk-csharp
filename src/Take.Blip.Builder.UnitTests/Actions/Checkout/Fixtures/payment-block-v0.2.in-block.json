@@ -61,7 +61,6 @@
   ],
   "outputs": [
     {
-      "order": 0,
       "conditions": [
         { "source": "context", "variable": "payment@awaitInput", "comparison": "equals", "values": ["true"] }
       ],
