@@ -55,7 +55,7 @@
         "notificationScope": "in_block"
       },
       "conditions": [
-        { "source": "context", "variable": "paymentKey", "comparison": "exists" }
+        { "source": "context", "variable": "payment@awaitInput", "comparison": "equals", "values": ["true"] }
       ]
     }
   ],

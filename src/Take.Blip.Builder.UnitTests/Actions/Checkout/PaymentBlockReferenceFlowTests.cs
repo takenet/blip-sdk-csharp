@@ -2,6 +2,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Lime.Messaging.Contents;
@@ -67,7 +69,9 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
                 block.SelectToken("inputActions[0].conditions[0].comparison").Value<string>().ShouldBe("notExists");
                 block.SelectToken("outputActions[0].type").Value<string>().ShouldBe("Payments");
                 block.SelectToken("outputActions[0].settings.processSavedCardResponse").Value<bool>().ShouldBeTrue();
-                block.SelectToken("outputActions[0].conditions[0].comparison").Value<string>().ShouldBe("exists");
+                block.SelectToken("inputActions[0].conditions[0].variable").Value<string>().ShouldBe("paymentKey");
+                ((JArray)block.SelectToken("outputActions[0].conditions")).Count.ShouldBe(1);
+                JToken.DeepEquals(block.SelectToken("outputActions[0].conditions[0]"), block.SelectToken("input.conditions[0]")).ShouldBeTrue();
                 block.SelectToken("input.conditions[0].variable").Value<string>().ShouldBe("payment@awaitInput");
                 block.SelectToken("outputs[3].stateId").Value<string>().ShouldBe("fallback");
                 block.ToString().ShouldNotContain("ExecuteScript");
@@ -77,6 +81,25 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
 
             FixtureLoader.ReadObject(REFERENCE_FILE).SelectToken("inputActions[0].settings.notificationScope").Value<string>().ShouldBe("until_24h");
             FixtureLoader.ReadObject(IN_BLOCK_REFERENCE_FILE).SelectToken("inputActions[0].settings.notificationScope").Value<string>().ShouldBe("in_block");
+        }
+
+        [Theory]
+        [InlineData(REFERENCE_FILE, "962fc979df4ffd621ab533827cca6e5a87266851238ba2fa2f61b90b06d13f55")]
+        [InlineData(IN_BLOCK_REFERENCE_FILE, "cd951bd0e25d09d60235ae904c05bc1d4514b5e1aa4c51714ea6dd7369bd1feb")]
+        public void ReferenceBlocksShouldKeepTheRecordedHash(string file, string expectedSha256)
+        {
+            // Arrange
+            var content = FixtureLoader.ReadText(file).Replace("\r\n", "\n");
+
+            // Act
+            string sha256;
+            using (var algorithm = SHA256.Create())
+            {
+                sha256 = BitConverter.ToString(algorithm.ComputeHash(Encoding.UTF8.GetBytes(content))).Replace("-", string.Empty).ToLowerInvariant();
+            }
+
+            // Assert
+            sha256.ShouldBe(expectedSha256);
         }
 
         [Fact]
@@ -153,6 +176,7 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             // Arrange
             _contextExtension.Set(STATE_KEY, PAYMENT_STATE_ID);
             _contextExtension.Set("paymentKey", "6f0c2b1e9a514d8e8f0e3b7a2c9d1e44");
+            _contextExtension.Set("payment", "{\"status\":\"sent\",\"awaitInput\":true}");
 
             // Act
             await GetTarget().ProcessInputAsync(Message, BuildFlow(REFERENCE_FILE), CancellationToken);
