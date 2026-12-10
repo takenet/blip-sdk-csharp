@@ -167,7 +167,11 @@ namespace Take.Blip.Builder.UnitTests
             container.RegisterSingleton(() => ContactExtension);
             container.RegisterSingleton(() => HelpDeskExtension);
             container.RegisterSingleton(() => TunnelExtension);
-            container.RegisterSingleton(() => CheckoutExtension);
+            if (CheckoutExtension != null)
+            {
+                container.RegisterSingleton(() => CheckoutExtension);
+            }
+
             container.RegisterSingleton(() => ContextProvider);
             container.RegisterSingleton(() => Sender);
             container.RegisterSingleton(() => StateManager);

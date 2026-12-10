@@ -2,13 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Lime.Protocol;
+using NSubstitute;
 using Shouldly;
+using SimpleInjector;
 using Take.Blip.Builder.Actions;
 using Take.Blip.Builder.Actions.Checkout;
 using Take.Blip.Builder.Actions.ProcessHttp;
+using Take.Blip.Builder.Hosting;
 using Take.Blip.Builder.Utils;
+using Take.Blip.Client;
 using Take.Blip.Client.Extensions.Bucket;
 using Take.Blip.Client.Extensions.Builder.Checkout;
+using Takenet.Iris.Messaging.Payment;
 using Xunit;
 
 namespace Take.Blip.Builder.UnitTests.Actions.Checkout
@@ -121,6 +129,75 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
 
             // Assert
             actions.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public void PaymentsShouldResolveWhenTheHostDoesNotRegisterTheCheckoutExtension()
+        {
+            // Arrange
+            CheckoutExtension = null;
+            var container = CreateContainer();
+
+            // Act
+            var action = container.GetInstance<IActionProvider>().Get("Payments");
+
+            // Assert
+            action.ShouldBeOfType<CheckoutAction>();
+            GetCheckoutExtension(action).ShouldBeOfType<CheckoutExtension>();
+        }
+
+        [Fact]
+        public async Task FallbackCheckoutExtensionShouldSendThroughTheRegisteredSender()
+        {
+            // Arrange
+            CheckoutExtension = null;
+            var container = CreateContainer();
+            var extension = container.GetInstance<ICheckoutExtension>();
+
+            // Act
+            await extension.CreatePaymentCheckoutAsync(new PaymentCheckoutRequest(), null, CancellationToken);
+
+            // Assert
+            await Sender.Received(1).ProcessCommandAsync(
+                Arg.Is<Command>(c => c.Uri.ToString() == "/iris/payment/link"), Arg.Any<CancellationToken>());
+        }
+
+        [Fact]
+        public void BuilderOnlyContainerShouldResolveTheCheckoutExtension()
+        {
+            // Arrange
+            var container = new Container();
+            container.Options.EnableAutoVerification = false;
+            container.RegisterBuilder();
+            container.RegisterInstance(Substitute.For<ISender>());
+            container.RegisterInstance(Application);
+
+            // Act
+            var extension = container.GetInstance<ICheckoutExtension>();
+
+            // Assert
+            extension.ShouldBeOfType<CheckoutExtension>();
+            container.GetInstance<ICheckoutExtension>().ShouldBeSameAs(extension);
+        }
+
+        [Fact]
+        public void PaymentsShouldUseTheCheckoutExtensionTheHostRegistered()
+        {
+            // Arrange
+            var container = CreateContainer();
+
+            // Act
+            var action = container.GetInstance<IActionProvider>().Get("Payments");
+
+            // Assert
+            GetCheckoutExtension(action).ShouldBeSameAs(CheckoutExtension);
+        }
+
+        private static object GetCheckoutExtension(IAction action)
+        {
+            return typeof(CheckoutAction)
+                .GetField("_checkoutExtension", BindingFlags.NonPublic | BindingFlags.Instance)
+                .GetValue(action);
         }
 
         private static IEnumerable<Type> GetPaymentTypes()
