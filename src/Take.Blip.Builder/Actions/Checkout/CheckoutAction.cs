@@ -23,14 +23,15 @@ namespace Take.Blip.Builder.Actions.Checkout
     /// </summary>
     public class CheckoutAction : ActionBase<CheckoutSettings>
     {
+        private const string ACTION_TYPE = "Payments";
+        private const int MAX_BODY_LENGTH = 1024;
         private static readonly string[] OUTPUT_PARAMETERS_NAME = new string[] { nameof(CheckoutSettings.OutputVariable).ToCamelCase() };
 
         private readonly ICheckoutExtension _checkoutExtension;
         private readonly ISender _sender;
         private readonly IConfiguration _configuration;
         private readonly IBlipLogger _blipMonitoringLogger;
-
-        private TimeSpan _commandTimeout = CheckoutConstants.DefaultCommandTimeout;
+        private readonly TimeSpan _commandTimeout;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="CheckoutAction"/> class.
@@ -44,22 +45,26 @@ namespace Take.Blip.Builder.Actions.Checkout
             ISender sender,
             IConfiguration configuration,
             IBlipLogger? blipMonitoringLogger = null)
-            : base("Payments", OUTPUT_PARAMETERS_NAME)
+            : this(checkoutExtension, sender, configuration, blipMonitoringLogger, CheckoutConstants.DefaultCommandTimeout)
+        {
+        }
+
+        internal CheckoutAction(
+            ICheckoutExtension checkoutExtension,
+            ISender sender,
+            IConfiguration configuration,
+            IBlipLogger blipMonitoringLogger,
+            TimeSpan commandTimeout)
+            : base(ACTION_TYPE, OUTPUT_PARAMETERS_NAME)
         {
             _checkoutExtension = checkoutExtension;
             _sender = sender;
             _configuration = configuration;
             _blipMonitoringLogger = blipMonitoringLogger ?? new NullBlipLogger();
+            _commandTimeout = commandTimeout;
         }
 
-        /// <summary>
-        /// The command timeout. Exposed for tests; the production value is 10 seconds.
-        /// </summary>
-        internal TimeSpan CommandTimeout
-        {
-            get => _commandTimeout;
-            set => _commandTimeout = value;
-        }
+        internal TimeSpan CommandTimeout => _commandTimeout;
 
         /// <inheritdoc />
         public override async Task ExecuteAsync(IContext context, CheckoutSettings settings, CancellationToken cancellationToken)
@@ -149,8 +154,6 @@ namespace Take.Blip.Builder.Actions.Checkout
 
             await SendContentAsync(context, content, cancellationToken);
         }
-
-        private const int MAX_BODY_LENGTH = 1024;
 
         private async Task SendContentAsync(IContext context, Document content, CancellationToken cancellationToken)
         {
@@ -279,11 +282,11 @@ namespace Take.Blip.Builder.Actions.Checkout
                 return false;
             }
 
-            return TryValidateMethods(settings.PaymentMethods, out methods)
+            return TryValidateMethods(settings.Provider, settings.PaymentMethods, out methods)
                    && PaymentProductsReader.TryRead(settings.Products, out items);
         }
 
-        private static bool TryValidateMethods(PaymentMethodSettings[] methods, out PaymentMethodSettings[] validated)
+        private static bool TryValidateMethods(string blockProvider, PaymentMethodSettings[] methods, out PaymentMethodSettings[] validated)
         {
             validated = null;
             if (methods == null || methods.Length < 1 || methods.Length > 2)
@@ -296,6 +299,7 @@ namespace Take.Blip.Builder.Actions.Checkout
             {
                 var method = methods[i];
                 if (method == null
+                    || (method.Provider != null && !string.Equals(method.Provider, blockProvider, StringComparison.Ordinal))
                     || !IsSupportedMethod(method.PaymentMethod)
                     || !seen.Add(method.PaymentMethod)
                     || !IsStatusMessagesValid(method.PaymentMethod, method.StatusMessages))

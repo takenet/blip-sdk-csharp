@@ -30,19 +30,29 @@ namespace Take.Blip.Builder.Actions.Checkout
                 return false;
             }
 
-            var result = new List<PaymentProductItem>(array.Count);
-            for (var index = 0; index < array.Count; index++)
+            try
             {
-                if (!(array[index] is JObject itemObject) || !TryReadItem(itemObject, index, out var item))
+                var result = new List<PaymentProductItem>(array.Count);
+                long total = 0;
+                for (var index = 0; index < array.Count; index++)
                 {
-                    return false;
+                    if (!(array[index] is JObject itemObject) || !TryReadItem(itemObject, index, out var item))
+                    {
+                        return false;
+                    }
+
+                    total = checked(total + checked(item.Amount * item.Quantity));
+                    result.Add(item);
                 }
 
-                result.Add(item);
+                items = result;
+                return true;
             }
-
-            items = result;
-            return true;
+            catch (OverflowException)
+            {
+                // Values that do not fit the order total are rejected like any other invalid item.
+                return false;
+            }
         }
 
         private static JArray ResolveArray(JToken products)
@@ -107,8 +117,7 @@ namespace Take.Blip.Builder.Actions.Checkout
         private static bool TryReadContractItem(JObject itemObject, JToken amountToken, int index, out PaymentProductItem item)
         {
             item = null;
-            var amount = amountToken.Value<long>();
-            if (amount <= 0)
+            if (!TryGetInt64(amountToken, out var amount) || amount <= 0)
             {
                 return false;
             }
@@ -119,19 +128,12 @@ namespace Take.Blip.Builder.Actions.Checkout
                 return false;
             }
 
-            var quantityToken = itemObject["quantity"];
-            if (quantityToken == null || quantityToken.Type != JTokenType.Integer)
+            if (!TryGetInt64(itemObject["quantity"], out var quantity) || quantity < 1)
             {
                 return false;
             }
 
-            var quantity = quantityToken.Value<long>();
-            if (quantity < 1)
-            {
-                return false;
-            }
-
-            item = new PaymentProductItem(description, (int)quantity, amount, index.ToString(CultureInfo.InvariantCulture));
+            item = new PaymentProductItem(description, checked((int)quantity), amount, index.ToString(CultureInfo.InvariantCulture));
             return true;
         }
 
@@ -175,6 +177,13 @@ namespace Take.Blip.Builder.Actions.Checkout
             switch (valueToken.Type)
             {
                 case JTokenType.Integer:
+                    if (!TryGetInt64(valueToken, out var integer))
+                    {
+                        return false;
+                    }
+
+                    value = integer;
+                    return true;
                 case JTokenType.Float:
                     value = valueToken.Value<decimal>();
                     return true;
@@ -197,7 +206,11 @@ namespace Take.Blip.Builder.Actions.Checkout
             switch (quantityToken.Type)
             {
                 case JTokenType.Integer:
-                    raw = quantityToken.Value<long>();
+                    if (!TryGetInt64(quantityToken, out raw))
+                    {
+                        return false;
+                    }
+
                     break;
                 case JTokenType.String:
                     if (!long.TryParse(quantityToken.Value<string>(), INTEGER_STYLES, CultureInfo.InvariantCulture, out raw))
@@ -215,8 +228,20 @@ namespace Take.Blip.Builder.Actions.Checkout
                 return false;
             }
 
-            quantity = raw == 0 ? 1 : (int)raw;
+            quantity = raw == 0 ? 1 : checked((int)raw);
             return true;
+        }
+
+        private static bool TryGetInt64(JToken token, out long value)
+        {
+            if (token is JValue jValue && token.Type == JTokenType.Integer && jValue.Value is long integer)
+            {
+                value = integer;
+                return true;
+            }
+
+            value = 0;
+            return false;
         }
 
         private static string ResolveLegacyRetailerId(JObject itemObject, int index)
