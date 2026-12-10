@@ -43,7 +43,7 @@ namespace Take.Blip.Builder.UnitTests
             HelpDeskExtension = Substitute.For<IHelpDeskExtension>();
             TunnelExtension = Substitute.For<ITunnelExtension>();
             CheckoutExtension = Substitute.For<ICheckoutExtension>();
-            BuilderExtension = Substitute.For<IBuilderExtension>();
+            BuilderExtension = Substitute.For<IBuilderExtension>(); 
             Sender = Substitute.For<ISender>();
             StateManager = Substitute.For<IStateManager>();
             StateSessionManager = Substitute.For<Client.Session.IStateManager>();
