@@ -46,7 +46,8 @@ namespace Take.Blip.Client.UnitTests.Activation
             // Arrange
             var application = new Application()
             {
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -64,7 +65,8 @@ namespace Take.Blip.Client.UnitTests.Activation
             {
                 Identifier = "testlogin",
                 Password = "12345".ToBase64(),
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -82,7 +84,8 @@ namespace Take.Blip.Client.UnitTests.Activation
             {
                 Identifier = "testlogin",
                 AccessKey = "12345".ToBase64(),
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -101,7 +104,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                 Identifier = "testlogin",
                 AccessKey = "12345".ToBase64(),
                 StartupType = typeof(TestStartable).Name,
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -126,7 +130,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                     { "setting1", "value1" },
                     { "setting2", 2 }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -150,7 +155,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                 Identifier = "testlogin",
                 AccessKey = "12345".ToBase64(),
                 StartupType = typeof(TestStartableFactory).AssemblyQualifiedName,
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -177,7 +183,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                     { "setting1", "value1" },
                     { "setting2", 2 }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -217,7 +224,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         Type = typeof(TestMessageReceiver).AssemblyQualifiedName
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -254,7 +262,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         Type = typeof(TestMessageReceiver).AssemblyQualifiedName
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -282,7 +291,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         MediaType = "text/plain"
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -309,7 +319,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         ForwardTo = "bot@msging.net"
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -347,7 +358,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                     { "setting2", 2 },
                     { "setting5", 5 }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -377,7 +389,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         Type = typeof(InvalidReceiver).Name,
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act & Assert
@@ -402,7 +415,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         Type = typeof(DuplicatedReceiver).Name,
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act & Assert
@@ -437,7 +451,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         Type = typeof(TestNotificationReceiver).AssemblyQualifiedName
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -464,7 +479,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         ForwardTo = "bot@msging.net"
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -500,7 +516,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         Method = CommandMethod.Subscribe
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -540,7 +557,8 @@ namespace Take.Blip.Client.UnitTests.Activation
                         ResourceUri = "lime://configuration/second"
                     }
                 },
-                HostName = Server.ListenerUri.Host
+                HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port
             };
 
             // Act
@@ -568,6 +586,7 @@ namespace Take.Blip.Client.UnitTests.Activation
                     }
                 },
                 HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port,
                 ServiceProviderType = typeof(TestServiceProvider).Name
             };
 
@@ -598,6 +617,7 @@ namespace Take.Blip.Client.UnitTests.Activation
                     }
                 },
                 HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port,
                 ServiceProviderType = nameof(TestServiceContainer)
             };
 
@@ -629,6 +649,7 @@ namespace Take.Blip.Client.UnitTests.Activation
                     }
                 },
                 HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port,
                 StateManagerType = nameof(TestStateManager),
                 ServiceProviderType = nameof(TestServiceContainerWithStateManager)
             };
@@ -668,6 +689,7 @@ namespace Take.Blip.Client.UnitTests.Activation
                     }
                 },
                 HostName = Server.ListenerUri.Host,
+                Port = Server.ListenerUri.Port,
                 ServiceProviderType = typeof(TestServiceProvider).Name,
                 SettingsType = typeof(TestApplicationSettings).Name,
                 Settings = new Dictionary<string, object>
