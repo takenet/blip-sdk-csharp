@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NSubstitute;
 using Shouldly;
@@ -159,6 +160,40 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
 
             // Assert
             GetOutput()["status"].Value<string>().ShouldBe("sent");
+        }
+
+        [Theory]
+        [InlineData("goods")]
+        [InlineData("physical")]
+        [InlineData("DIGITAL-GOODS")]
+        [InlineData("digital-goods ")]
+        public async Task UnknownTypeShouldBeInvalidSettings(string type)
+        {
+            var settings = BuildSettings();
+            settings.Type = type;
+            await AssertInvalidSettingsAsync(settings);
+        }
+
+        [Theory]
+        [InlineData("digital-goods", "digital-goods", "digital")]
+        [InlineData("physical-goods", "physical-goods", "physical")]
+        [InlineData(null, "digital-goods", "digital")]
+        [InlineData("", "digital-goods", "digital")]
+        public async Task KnownOrMissingTypeShouldBeAccepted(string type, string orderType, string productType)
+        {
+            // Arrange
+            var settings = BuildSettings();
+            settings.Type = type;
+            SetupCheckoutResult(BuildResult());
+
+            // Act
+            await GetTarget().ExecuteAsync(Context, settings, CancellationToken);
+
+            // Assert
+            GetOutput()["status"].Value<string>().ShouldBe("sent");
+            LastRequest.ProductType.ShouldBe(productType);
+            var order = JObject.Parse(JsonConvert.SerializeObject(SentMessages[0].Content));
+            order.SelectToken("interactive.action.parameters.type").Value<string>().ShouldBe(orderType);
         }
 
         [Fact]

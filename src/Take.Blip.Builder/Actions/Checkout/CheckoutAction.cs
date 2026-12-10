@@ -278,6 +278,7 @@ namespace Take.Blip.Builder.Actions.Checkout
                 || string.IsNullOrWhiteSpace(settings.Merchant)
                 || !string.Equals(settings.Currency, CheckoutSettings.CURRENCY_BRL, StringComparison.Ordinal)
                 || string.IsNullOrWhiteSpace(settings.Message)
+                || !IsTypeValid(settings.Type)
                 || !IsNotificationScopeValid(settings.NotificationScope))
             {
                 return false;
@@ -339,6 +340,11 @@ namespace Take.Blip.Builder.Actions.Checkout
                 ? !string.IsNullOrWhiteSpace(messages.Denied)
                 : !string.IsNullOrWhiteSpace(messages.Expired);
         }
+
+        private static bool IsTypeValid(string type)
+            => string.IsNullOrWhiteSpace(type)
+               || string.Equals(type, CheckoutSettings.TYPE_DIGITAL_GOODS, StringComparison.Ordinal)
+               || string.Equals(type, CheckoutSettings.TYPE_PHYSICAL_GOODS, StringComparison.Ordinal);
 
         private static bool IsNotificationScopeValid(JToken scope)
         {
