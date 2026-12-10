@@ -88,8 +88,8 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         }
 
         [Theory]
-        [InlineData(REFERENCE_FILE, "962fc979df4ffd621ab533827cca6e5a87266851238ba2fa2f61b90b06d13f55")]
-        [InlineData(IN_BLOCK_REFERENCE_FILE, "cd951bd0e25d09d60235ae904c05bc1d4514b5e1aa4c51714ea6dd7369bd1feb")]
+        [InlineData(REFERENCE_FILE, "2926a45696aa62461bbd44a78156163ca3a97e6eef4b1913104e85d6c3af7497")]
+        [InlineData(IN_BLOCK_REFERENCE_FILE, "2551b62730c46dc4e47d3c3afa3b62dd596de05681442eca286eb45aa3d77e0f")]
         public void ReferenceBlocksShouldKeepTheRecordedHash(string file, string expectedSha256)
         {
             // Arrange
@@ -121,19 +121,20 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
                 outputs.Length.ShouldBe(4);
                 ((JObject)block["outputs"][0]).Properties().Select(property => property.Name).ShouldBe(new[] { "conditions", "stateId" });
                 block.SelectToken("outputs[0].conditions[0].values[0]").Type.ShouldBe(JTokenType.String);
-                outputs[0].Order.ShouldBe(0);
+                foreach (JObject publishedOutput in (JArray)block["outputs"])
+                {
+                    publishedOutput.ContainsKey("order").ShouldBeFalse();
+                }
+
                 outputs[0].StateId.ShouldBe(PAYMENT_STATE_ID);
                 outputs[0].Conditions.Length.ShouldBe(1);
                 JObject.FromObject(outputs[0].Conditions[0]).ToString(Formatting.None)
                     .ShouldBe(JObject.FromObject(block.ToObject<State>().Input.Conditions[0]).ToString(Formatting.None));
-                outputs[1].Order.ShouldBe(1);
                 outputs[1].StateId.ShouldBe("error-output");
                 outputs[1].Conditions[0].Variable.ShouldBe("payment@status");
                 outputs[1].Conditions[0].Values.ShouldBe(new[] { "error" });
-                outputs[2].Order.ShouldBe(2);
                 outputs[2].StateId.ShouldBe("success-output");
                 outputs[2].Conditions[0].Values.ShouldBe(new[] { "sent", "card_payment_requested" });
-                outputs[3].Order.ShouldBe(3);
                 outputs[3].StateId.ShouldBe("fallback");
                 outputs[3].Conditions.ShouldBeNull();
             }
