@@ -295,6 +295,32 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         }
 
         [Fact]
+        public async Task InBlock_AfterSent_After24Hours_NextMessageGoesToTheDefaultOutput()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupDelete();
+            var flow = BuildFlow(IN_BLOCK_REFERENCE_FILE);
+            await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+            _contextExtension.Get(STATE_KEY).ShouldBe(PAYMENT_STATE_ID);
+            _contextExtension.AdvanceTime(TimeSpan.FromHours(24));
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("ok"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("fallback");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("free_text");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentNotice").ShouldBeNull();
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
         public async Task InBlock_FirstMessage_GoesToSuccessExit()
         {
             // Arrange
