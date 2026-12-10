@@ -122,8 +122,7 @@ namespace Take.Blip.Builder.Actions.Checkout
                 return false;
             }
 
-            var description = itemObject.Value<string>("description");
-            if (string.IsNullOrWhiteSpace(description))
+            if (!TryReadText(itemObject, "description", out var description) || string.IsNullOrWhiteSpace(description))
             {
                 return false;
             }
@@ -151,18 +150,18 @@ namespace Take.Blip.Builder.Actions.Checkout
                 return false;
             }
 
-            var name = itemObject.Value<string>("name");
-            if (string.IsNullOrWhiteSpace(name))
+            if (!TryReadText(itemObject, "name", out var name) || string.IsNullOrWhiteSpace(name))
             {
                 return false;
             }
 
-            if (!TryReadLegacyQuantity(itemObject["quantity"], out var quantity))
+            if (!TryReadLegacyQuantity(itemObject["quantity"], out var quantity)
+                || !TryResolveLegacyRetailerId(itemObject, index, out var retailerId))
             {
                 return false;
             }
 
-            item = new PaymentProductItem(name, quantity, amount, ResolveLegacyRetailerId(itemObject, index));
+            item = new PaymentProductItem(name, quantity, amount, retailerId);
             return true;
         }
 
@@ -244,15 +243,39 @@ namespace Take.Blip.Builder.Actions.Checkout
             return false;
         }
 
-        private static string ResolveLegacyRetailerId(JObject itemObject, int index)
+        private static bool TryResolveLegacyRetailerId(JObject itemObject, int index, out string retailerId)
         {
-            var retailer = itemObject.Value<string>("retailer_product_id");
-            if (string.IsNullOrWhiteSpace(retailer))
+            retailerId = null;
+            if (!TryReadText(itemObject, "retailer_product_id", out var retailer))
             {
-                retailer = itemObject.Value<string>("retailer_id");
+                return false;
             }
 
-            return string.IsNullOrWhiteSpace(retailer) ? index.ToString(CultureInfo.InvariantCulture) : retailer;
+            if (string.IsNullOrWhiteSpace(retailer) && !TryReadText(itemObject, "retailer_id", out retailer))
+            {
+                return false;
+            }
+
+            retailerId = string.IsNullOrWhiteSpace(retailer) ? index.ToString(CultureInfo.InvariantCulture) : retailer;
+            return true;
+        }
+
+        private static bool TryReadText(JObject itemObject, string propertyName, out string text)
+        {
+            text = null;
+            var token = itemObject[propertyName];
+            if (token == null)
+            {
+                return true;
+            }
+
+            if (!(token is JValue value))
+            {
+                return false;
+            }
+
+            text = value.Value<string>();
+            return true;
         }
     }
 }

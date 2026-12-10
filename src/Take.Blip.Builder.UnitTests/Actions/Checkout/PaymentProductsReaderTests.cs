@@ -206,6 +206,19 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             items[0].Quantity.ShouldBe(2);
         }
 
+        [Theory]
+        [InlineData("[{\"name\":{\"text\":\"T-shirt\"},\"amount\":{\"value\":49.9},\"quantity\":1}]")]
+        [InlineData("[{\"name\":[\"T-shirt\"],\"amount\":{\"value\":49.9},\"quantity\":1}]")]
+        [InlineData("[{\"retailer_id\":{\"id\":\"1\"},\"name\":\"T-shirt\",\"amount\":{\"value\":49.9}}]")]
+        [InlineData("[{\"retailer_product_id\":[\"1\"],\"name\":\"T-shirt\",\"amount\":{\"value\":49.9}}]")]
+        [InlineData("[{\"description\":{\"text\":\"T-shirt\"},\"quantity\":1,\"amount\":4990}]")]
+        [InlineData("[{\"description\":[\"T-shirt\"],\"quantity\":1,\"amount\":4990}]")]
+        public void TextFieldWithObjectOrArrayShouldReject(string json)
+        {
+            Reject(JValue.CreateString(json));
+            Reject(JToken.Parse(json));
+        }
+
         [Fact]
         public void NonObjectItemShouldReject()
         {

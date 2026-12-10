@@ -262,6 +262,16 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             await AssertInvalidSettingsAsync(BuildSettings(products: JValue.CreateString(itemsJson)));
         }
 
+        [Theory]
+        [InlineData("[{\"name\":{\"text\":\"T-shirt\"},\"amount\":{\"value\":49.9},\"quantity\":1}]")]
+        [InlineData("[{\"retailer_id\":{\"id\":\"1\"},\"name\":\"T-shirt\",\"amount\":{\"value\":49.9}}]")]
+        [InlineData("[{\"description\":{\"text\":\"T-shirt\"},\"quantity\":1,\"amount\":4990}]")]
+        [InlineData("[{\"description\":[\"T-shirt\"],\"quantity\":1,\"amount\":4990}]")]
+        public async Task ItemTextFieldWithObjectOrArrayShouldBeInvalidSettings(string itemsJson)
+        {
+            await AssertInvalidSettingsAsync(BuildSettings(products: JValue.CreateString(itemsJson)));
+        }
+
         [Fact]
         public async Task SettingsFromJsonWithWrongTypesShouldBeInvalidSettingsWithoutException()
         {
