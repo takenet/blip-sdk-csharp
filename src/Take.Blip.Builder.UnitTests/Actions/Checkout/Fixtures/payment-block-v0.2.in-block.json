@@ -67,21 +67,18 @@
       "stateId": "payment"
     },
     {
-      "order": 1,
       "conditions": [
         { "source": "context", "variable": "payment@status", "comparison": "equals", "values": ["error"] }
       ],
       "stateId": "error-output"
     },
     {
-      "order": 2,
       "conditions": [
         { "source": "context", "variable": "payment@status", "comparison": "equals", "values": ["sent", "card_payment_requested"] }
       ],
       "stateId": "success-output"
     },
     {
-      "order": 3,
       "stateId": "fallback"
     }
   ]
