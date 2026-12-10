@@ -23,6 +23,7 @@ using Take.Blip.Client.Extensions.EventTracker;
 using Take.Blip.Client.Extensions.HelpDesk;
 using Take.Blip.Client.Extensions.Scheduler;
 using Take.Blip.Client.Extensions.Tunnel;
+using Take.Blip.Client.Extensions.Builder.Checkout;
 
 #pragma warning disable 4014
 
@@ -41,7 +42,8 @@ namespace Take.Blip.Builder.UnitTests
             ContactExtension = Substitute.For<IContactExtension>();
             HelpDeskExtension = Substitute.For<IHelpDeskExtension>();
             TunnelExtension = Substitute.For<ITunnelExtension>();
-            BuilderExtension = Substitute.For<IBuilderExtension>(); 
+            CheckoutExtension = Substitute.For<ICheckoutExtension>();
+            BuilderExtension = Substitute.For<IBuilderExtension>();
             Sender = Substitute.For<ISender>();
             StateManager = Substitute.For<IStateManager>();
             StateSessionManager = Substitute.For<Client.Session.IStateManager>();
@@ -121,6 +123,8 @@ namespace Take.Blip.Builder.UnitTests
 
         public ITunnelExtension TunnelExtension { get; set; }
 
+        public ICheckoutExtension CheckoutExtension { get; set; }
+
         public ISender Sender { get; set; }
 
         public IBuilderExtension BuilderExtension { get; set; }
@@ -163,6 +167,7 @@ namespace Take.Blip.Builder.UnitTests
             container.RegisterSingleton(() => ContactExtension);
             container.RegisterSingleton(() => HelpDeskExtension);
             container.RegisterSingleton(() => TunnelExtension);
+            container.RegisterSingleton(() => CheckoutExtension);
             container.RegisterSingleton(() => ContextProvider);
             container.RegisterSingleton(() => Sender);
             container.RegisterSingleton(() => StateManager);

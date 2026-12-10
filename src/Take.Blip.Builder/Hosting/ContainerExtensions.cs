@@ -5,6 +5,7 @@ using Lime.Protocol.Serialization.Newtonsoft;
 using Serilog;
 using SimpleInjector;
 using Take.Blip.Builder.Actions;
+using Take.Blip.Builder.Actions.Checkout;
 using Take.Blip.Builder.Actions.CreateTicket;
 using Take.Blip.Builder.Actions.DeleteVariable;
 using Take.Blip.Builder.Actions.ExecuteScript;
@@ -106,6 +107,8 @@ namespace Take.Blip.Builder.Hosting
                     typeof(PassThreadControlAction),
                     typeof(TakeThreadControlAction)
                  });
+
+            container.Collection.Append<IAction, CheckoutAction>(Lifestyle.Singleton);
 
             return container;
         }
