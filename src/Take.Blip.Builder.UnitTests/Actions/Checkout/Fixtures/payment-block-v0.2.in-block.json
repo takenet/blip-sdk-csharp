@@ -61,6 +61,13 @@
   ],
   "outputs": [
     {
+      "order": 0,
+      "conditions": [
+        { "source": "context", "variable": "payment@awaitInput", "comparison": "equals", "values": ["true"] }
+      ],
+      "stateId": "payment"
+    },
+    {
       "order": 1,
       "conditions": [
         { "source": "context", "variable": "payment@status", "comparison": "equals", "values": ["error"] }
