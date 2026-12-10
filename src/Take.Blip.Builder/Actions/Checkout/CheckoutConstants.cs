@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Take.Blip.Builder.Actions.Checkout
 {
     /// <summary>
-    /// Constants shared by the Payments action for the Checkout provider.
+    /// Constants shared by the Payments action.
     /// </summary>
     internal static class CheckoutConstants
     {
@@ -14,10 +14,19 @@ namespace Take.Blip.Builder.Actions.Checkout
         public const string PAYMENT_NOTICE_VARIABLE = "paymentNotice";
 
         public const string PAYMENT_LINK_URI = "/iris/payment/link";
+        public const string CUSTOMER_LAST_CARD_URI = "/iris/payment/customer/last-card";
+        public const string SAVED_CARD_URI = "/iris/payment/saved-card";
+        public const string PAYMENT_NOTIFICATION_URI_TEMPLATE = "/iris/payment/notification/{purchaseId}";
+
+        public const string PAY_ONE_CLICK_BUTTON_PREFIX = "PAY_ONE_CLICK_";
+        public const string ACCESS_PAYMENT_LINK_BUTTON = "ACCESS_PAYMENT_LINK";
 
         public const string STATUS_SENT = "sent";
+        public const string STATUS_WAITING = "waiting";
+        public const string STATUS_CARD_PAYMENT_REQUESTED = "card_payment_requested";
         public const string STATUS_FREE_TEXT = "free_text";
         public const string STATUS_ERROR = "error";
+        public const string OUTCOME_SUCCESS = "success";
 
         public const string ERROR_INVALID_SETTINGS = "invalid_settings";
         public const string ERROR_CHANNEL_NOT_SUPPORTED = "channel_not_supported";
@@ -30,6 +39,7 @@ namespace Take.Blip.Builder.Actions.Checkout
 
         public static readonly TimeSpan NoticeExpiration = TimeSpan.FromHours(24);
         public static readonly TimeSpan PaymentKeyExpiration = TimeSpan.FromHours(24);
+        public static readonly TimeSpan PendingExpiration = TimeSpan.FromMinutes(30);
         public static readonly TimeSpan DefaultCommandTimeout = TimeSpan.FromSeconds(10);
 
         /// <summary>

@@ -26,6 +26,9 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         private const string STATE_KEY = "stateId@" + FLOW_ID;
         private const string REFERENCE_FILE = "payment-block-v0.2.json";
         private const string IN_BLOCK_REFERENCE_FILE = "payment-block-v0.2.in-block.json";
+        private const string PURCHASE_ID = "0b6e2c8f-91a4-4f3d-8e2b-5c7d9a1e3f60";
+        private const string CARD_ID = "9f3e1c2a-7b4d-4e8f-a1b2-c3d4e5f60718";
+        private const string PAY_BUTTON = "PAY_ONE_CLICK_" + CARD_ID;
 
         private readonly InMemoryContextExtension _contextExtension = new InMemoryContextExtension();
         private readonly List<Message> _sentMessages = new List<Message>();
@@ -151,23 +154,158 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         }
 
         [Fact]
-        public async Task InBlock_NextMessageShouldGoToTheDefaultOutput()
+        public async Task InBlock_FirstMessage_GoesToSuccessExit()
         {
             // Arrange
             SetupCheckout(BuildSuccess());
+            SetupDelete();
             var flow = BuildFlow(IN_BLOCK_REFERENCE_FILE);
             await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
 
             // Act
+            await GetTarget().ProcessInputAsync(TextMessage("card\u00e1pio"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("success-output");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("sent");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentNotice").ShouldBeNull();
+            await CheckoutExtension.Received(1).DeletePaymentNotificationAsync(PURCHASE_ID, Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>());
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task WaitingShouldStayInTheBlockForTheAnswer()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+
+            // Act
+            await GetTarget().ProcessInputAsync(Message, BuildFlow(REFERENCE_FILE), CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe(PAYMENT_STATE_ID);
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("waiting");
+            output["awaitInput"].Value<bool>().ShouldBeTrue();
+            _contextExtension.Get("paymentKey").ShouldNotBeNull();
+            _contextExtension.Get("paymentPending").ShouldNotBeNull();
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task CardPaymentRequestedShouldGoToTheSuccessOutput()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+            SetupSavedCard();
+            var flow = BuildFlow(REFERENCE_FILE);
             await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+
+            // Act
+            await GetTarget().ProcessInputAsync(ButtonMessage(PAY_BUTTON), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("success-output");
+            JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("card_payment_requested");
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentPending").ShouldBeNull();
+            await CheckoutExtension.ReceivedWithAnyArgs(1).PayWithSavedCardAsync(default, default, default);
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task FreeTextAfterTheOfferShouldGoToTheDefaultOutput()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+            var flow = BuildFlow(REFERENCE_FILE);
+            await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("Cart\u00e3o final 1234"), flow, CancellationToken);
 
             // Assert
             _contextExtension.Get(STATE_KEY).ShouldBe("fallback");
             JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("free_text");
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().PayWithSavedCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _contextExtension.Get("paymentPending").ShouldBeNull();
+        }
+
+        [Fact]
+        public async Task InBlock_FreeTextOnOffer_GoesToDefaultExit()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+            SetupDelete();
+            var flow = BuildFlow(IN_BLOCK_REFERENCE_FILE);
+            await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("quero falar com atendente"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("fallback");
+            JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("free_text");
+            await CheckoutExtension.Received(1).DeletePaymentNotificationAsync(PURCHASE_ID, Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>());
             _contextExtension.Get("paymentKey").ShouldBeNull();
-            _contextExtension.Get("paymentNotice").ShouldBeNull();
-            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
-            _sentMessages.Count.ShouldBe(1);
+            _contextExtension.Get("paymentPending").ShouldBeNull();
+        }
+
+        private void SetupLastCard()
+        {
+            CheckoutExtension
+                .GetCustomerLastCardAsync(Arg.Any<CustomerLastCardRequest>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(new Command(EnvelopeId.NewId())
+                {
+                    Status = CommandStatus.Success,
+                    Resource = new CustomerLastCardResult { ContractVersion = 1, HasCard = true, Id = CARD_ID, LastFourDigits = "1234" }
+                });
+        }
+
+        private void SetupSavedCard()
+        {
+            CheckoutExtension
+                .PayWithSavedCardAsync(Arg.Any<SavedCardPaymentRequest>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(new Command(EnvelopeId.NewId())
+                {
+                    Status = CommandStatus.Success,
+                    Resource = new SavedCardPaymentResult { ContractVersion = 1, PurchaseId = PURCHASE_ID, Status = SavedCardPaymentResult.STATUS_PROCESSING }
+                });
+        }
+
+        private void SetupDelete()
+        {
+            CheckoutExtension
+                .DeletePaymentNotificationAsync(Arg.Any<string>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(new Command(EnvelopeId.NewId()) { Status = CommandStatus.Success });
+        }
+
+        private Message TextMessage(string text)
+        {
+            return new Message
+            {
+                Id = EnvelopeId.NewId(),
+                From = Message.From,
+                To = Message.To,
+                Content = new PlainText { Text = text },
+                Metadata = new Dictionary<string, string>()
+            };
+        }
+
+        private Message ButtonMessage(string buttonId)
+        {
+            var message = TextMessage("Cart\u00e3o final 1234");
+            message.Metadata["#wa.interactive.button_reply.id"] = buttonId;
+            return message;
         }
 
         [Fact]
