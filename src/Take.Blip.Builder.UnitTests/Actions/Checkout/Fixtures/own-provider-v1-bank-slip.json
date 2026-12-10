@@ -1,0 +1,51 @@
+{
+  "type": "interactive",
+  "interactive": {
+    "type": "order_details",
+    "body": {
+      "text": "Your order details:"
+    },
+    "action": {
+      "name": "review_and_pay",
+      "parameters": {
+        "reference_id": "A-77",
+        "type": "physical-goods",
+        "payment_type": "br",
+        "currency": "BRL",
+        "total_amount": {
+          "value": 9980,
+          "offset": 100
+        },
+        "order": {
+          "status": "pending",
+          "items": [
+            {
+              "retailer_id": "sku-1",
+              "name": "T-shirt",
+              "amount": {
+                "value": 4990,
+                "offset": 100
+              },
+              "quantity": 2
+            }
+          ],
+          "subtotal": {
+            "value": 9980,
+            "offset": 100
+          }
+        },
+        "payment_settings": [
+          {
+            "type": "boleto",
+            "boleto": {
+              "digitable_line": "23793.38128 60000.000003 00000.000400 1 84340000012345"
+            }
+          }
+        ]
+      }
+    },
+    "footer": {
+      "text": "Thanks for buying!"
+    }
+  }
+}
