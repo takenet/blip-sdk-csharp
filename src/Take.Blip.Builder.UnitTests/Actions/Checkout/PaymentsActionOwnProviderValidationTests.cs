@@ -188,6 +188,17 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             await AssertInvalidAsync(BuildOwnSettings(new[] { new PaymentMethodSettings { PaymentMethod = "creditCard" } }));
         }
 
+        [Theory]
+        [InlineData("fisico")]
+        [InlineData("Physical-Goods")]
+        public async Task UnknownProductTypeShouldBeInvalidSettings(string type)
+        {
+            var settings = BuildOwnSettings();
+            settings.Type = type;
+
+            await AssertInvalidAsync(settings);
+        }
+
         [Fact]
         public async Task NonBrlCurrencyShouldBeInvalidSettings()
         {
