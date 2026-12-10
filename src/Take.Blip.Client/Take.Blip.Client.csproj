@@ -30,6 +30,7 @@
     <PackageReference Include="Takenet.Iris.Messaging.ArtificialIntelligence" Version="21.93.7297" />
     <PackageReference Include="Takenet.Iris.Messaging.Desk" Version="21.93.7297" />
     <PackageReference Include="Takenet.Iris.Messaging.Media" Version="21.93.7297" />
+    <PackageReference Include="Takenet.Iris.Messaging.Payment" Version="0.6.3" />
     <PackageReference Include="Takenet.Iris.Messaging.Portal" Version="21.93.7297" />
     <PackageReference Include="System.Diagnostics.TraceSource" Version="4.3.0" />
     <PackageReference Include="System.Runtime.Loader" Version="4.3.0" />

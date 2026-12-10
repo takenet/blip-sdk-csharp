@@ -2,6 +2,7 @@
 using Lime.Protocol.Serialization;
 using Take.Blip.Client.Content;
 using Takenet.Iris.Messaging.Contents;
+using Takenet.Iris.Messaging.Payment;
 using Takenet.Iris.Messaging.Resources.ArtificialIntelligence;
 using Takenet.Iris.Messaging.Resources.Desk;
 using Takenet.Iris.Messaging.Resources.Media;
@@ -18,6 +19,7 @@ namespace Take.Blip.Client.Extensions
             documentTypeResolver.RegisterAssemblyDocuments(typeof(Intention).Assembly);
             documentTypeResolver.RegisterAssemblyDocuments(typeof(Attendant).Assembly);
             documentTypeResolver.RegisterAssemblyDocuments(typeof(DetailMedia).Assembly);
+            documentTypeResolver.RegisterAssemblyDocuments(typeof(PaymentCheckoutRequest).Assembly);
             documentTypeResolver.RegisterAssemblyDocuments(typeof(Application).Assembly);
             documentTypeResolver.RegisterAssemblyDocuments(typeof(InputExpiration).Assembly);
             documentTypeResolver.RegisterAssemblyDocuments(typeof(DocumentTypeResolverExtensions).Assembly);
