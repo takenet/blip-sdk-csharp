@@ -24,7 +24,7 @@ namespace Take.Blip.Client.UnitTests
         private static readonly SemaphoreSlim ListenerSemaphore = new SemaphoreSlim(1, 1);
 
         public DummyServer()
-            : this(new Uri("net.tcp://localhost:44343"))
+            : this(new Uri("net.tcp://localhost:50443"))
         {
 
         }
