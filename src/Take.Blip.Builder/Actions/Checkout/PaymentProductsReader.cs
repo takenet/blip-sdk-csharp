@@ -15,7 +15,7 @@ namespace Take.Blip.Builder.Actions.Checkout
     internal static class PaymentProductsReader
     {
         private const int MONEY_OFFSET = 100;
-        private const NumberStyles DECIMAL_STYLES = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+        private const NumberStyles DECIMAL_STYLES = NumberStyles.Float;
         private const NumberStyles INTEGER_STYLES = NumberStyles.AllowLeadingSign;
 
         /// <summary>

@@ -68,6 +68,51 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         }
 
         [Theory]
+        [InlineData(" 49.9", 4990L)]
+        [InlineData("49.9 ", 4990L)]
+        [InlineData("\t49.9\n", 4990L)]
+        [InlineData("1e2", 10000L)]
+        [InlineData("4.99E1", 4990L)]
+        [InlineData(" 1e2 ", 10000L)]
+        public void LegacyValueAsTextWithSpacesOrExponentShouldBeReadLikeTheLegacyBlock(string value, long cents)
+        {
+            // Arrange
+            var json = new JArray(new JObject
+            {
+                ["name"] = "T-shirt",
+                ["amount"] = new JObject { ["value"] = value },
+                ["quantity"] = 1
+            }).ToString();
+
+            // Act
+            var items = ReadVariable(json);
+
+            // Assert
+            items[0].Amount.ShouldBe(cents);
+        }
+
+        [Theory]
+        [InlineData("49,9")]
+        [InlineData("abc")]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("1e")]
+        [InlineData("1,000.5")]
+        public void LegacyValueAsTextThatIsNotANumberShouldReject(string value)
+        {
+            // Arrange
+            var json = new JArray(new JObject
+            {
+                ["name"] = "T-shirt",
+                ["amount"] = new JObject { ["value"] = value },
+                ["quantity"] = 1
+            }).ToString();
+
+            // Act + Assert
+            Reject(JValue.CreateString(json));
+        }
+
+        [Theory]
         [InlineData("[{\"name\":\"T-shirt\",\"amount\":{\"value\":49.9}}]")]
         [InlineData("[{\"name\":\"T-shirt\",\"amount\":{\"value\":49.9},\"quantity\":null}]")]
         [InlineData("[{\"name\":\"T-shirt\",\"amount\":{\"value\":49.9},\"quantity\":0}]")]

@@ -135,6 +135,29 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             GetOutput()["status"].Value<string>().ShouldBe("sent");
         }
 
+        [Theory]
+        [InlineData(" 49.9", 4990L)]
+        [InlineData("1e2", 10000L)]
+        public async Task EntryShouldReadLegacyTextValueWithSpacesOrExponentLikeTheLegacyBlock(string value, long cents)
+        {
+            // Arrange
+            SetupCheckoutResult(BuildResult());
+            var items = new JArray(new JObject
+            {
+                ["retailer_id"] = "1",
+                ["name"] = "T-shirt",
+                ["amount"] = new JObject { ["value"] = value, ["offset"] = 100 },
+                ["quantity"] = 2
+            });
+
+            // Act
+            await GetTarget().ExecuteAsync(Context, BuildSettings(products: JValue.CreateString(items.ToString())), CancellationToken);
+
+            // Assert
+            LastRequest.Items[0].Amount.ShouldBe(cents);
+            ToJObject(SentMessages[0].Content).SelectToken("interactive.action.parameters.total_amount.value").Value<long>().ShouldBe(cents * 2);
+        }
+
         [Fact]
         public async Task EntryShouldReadContractItemsFromVariableText()
         {
