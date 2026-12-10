@@ -298,6 +298,22 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         }
 
         [Theory]
+        [InlineData("{\"offset\":100}")]
+        [InlineData("{\"value\":0,\"offset\":100}")]
+        [InlineData("{\"value\":-10,\"offset\":100}")]
+        [InlineData("{\"value\":\"49,9\",\"offset\":100}")]
+        [InlineData("{\"value\":null,\"offset\":100}")]
+        public async Task LegacyItemWithoutAValidValueShouldSendNoCommandAndNoMessage(string amountJson)
+        {
+            // Arrange
+            var products = JValue.CreateString($"[{{\"retailer_id\":\"1\",\"name\":\"Camiseta\",\"amount\":{amountJson},\"quantity\":1}}]");
+
+            // Act + Assert
+            await AssertInvalidSettingsAsync(BuildSettings(products: products));
+            await Sender.DidNotReceive().SendMessageAsync(Arg.Any<Lime.Protocol.Message>(), Arg.Any<CancellationToken>());
+        }
+
+        [Theory]
         [InlineData("[{\"name\":{\"text\":\"T-shirt\"},\"amount\":{\"value\":49.9},\"quantity\":1}]")]
         [InlineData("[{\"retailer_id\":{\"id\":\"1\"},\"name\":\"T-shirt\",\"amount\":{\"value\":49.9}}]")]
         [InlineData("[{\"description\":{\"text\":\"T-shirt\"},\"quantity\":1,\"amount\":4990}]")]

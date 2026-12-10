@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Lime.Messaging.Contents;
 using Lime.Messaging.Resources;
 using Lime.Protocol;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NSubstitute;
 using Shouldly;
@@ -169,6 +170,37 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             _sentMessages.Count.ShouldBe(1);
         }
 
+        [Fact]
+        public async Task ItemsVariableShouldBeReplacedByTheBuilderAndReadInReais()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            PaymentCheckoutRequest request = null;
+            CheckoutExtension
+                .When(e => e.CreatePaymentCheckoutAsync(Arg.Any<PaymentCheckoutRequest>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()))
+                .Do(ci => request = ci.ArgAt<PaymentCheckoutRequest>(0));
+            _contextExtension.Set(
+                "orderItems",
+                "[{\"retailer_id\":\"sku-1\",\"name\":\"Camiseta \\\"azul\\\"\",\"amount\":{\"value\":49.9,\"offset\":100},\"quantity\":2}]");
+            var block = FixtureLoader.ReadObject(REFERENCE_FILE);
+            block.SelectToken("inputActions[0].settings")["products"] = "{{orderItems}}";
+
+            // Act
+            await GetTarget().ProcessInputAsync(Message, BuildFlow(block), CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("success-output");
+            JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("sent");
+            request.Items.Length.ShouldBe(1);
+            request.Items[0].Description.ShouldBe("Camiseta \"azul\"");
+            request.Items[0].Quantity.ShouldBe(2);
+            request.Items[0].Amount.ShouldBe(4990L);
+            _sentMessages.Count.ShouldBe(1);
+            var parameters = JObject.Parse(JsonConvert.SerializeObject(_sentMessages[0].Content)).SelectToken("interactive.action.parameters");
+            parameters.SelectToken("total_amount.value").Value<long>().ShouldBe(9980L);
+            parameters.SelectToken("order.items[0].retailer_id").Value<string>().ShouldBe("sku-1");
+        }
+
         private void SetupCheckout(Command response)
         {
             CheckoutExtension
@@ -187,7 +219,12 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
 
         private static Flow BuildFlow(string referenceFile)
         {
-            var paymentState = FixtureLoader.ReadObject(referenceFile).ToObject<State>();
+            return BuildFlow(FixtureLoader.ReadObject(referenceFile));
+        }
+
+        private static Flow BuildFlow(JObject block)
+        {
+            var paymentState = block.ToObject<State>();
             return new Flow
             {
                 Id = FLOW_ID,

@@ -176,6 +176,32 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             ToJObject(SentMessages[0].Content).SelectToken("interactive.action.parameters.total_amount.value").Value<long>().ShouldBe(9980L);
         }
 
+        [Theory]
+        [InlineData("49.9", 2, 4990L, 9980L)]
+        [InlineData("100", 1, 10000L, 10000L)]
+        [InlineData("0.125", 1, 13L, 13L)]
+        public async Task EntryShouldConvertLegacyValuesInReaisToOrderTotals(string value, int quantity, long cents, long total)
+        {
+            // Arrange
+            SetupCheckoutResult(BuildResult());
+            var products = JValue.CreateString(
+                $"[{{\"retailer_id\":\"1\",\"name\":\"Camiseta\",\"amount\":{{\"value\":{value},\"offset\":100}},\"quantity\":{quantity}}}]");
+
+            // Act
+            await GetTarget().ExecuteAsync(Context, BuildSettings(products: products), CancellationToken);
+
+            // Assert
+            LastRequest.Items[0].Description.ShouldBe("Camiseta");
+            LastRequest.Items[0].Quantity.ShouldBe(quantity);
+            LastRequest.Items[0].Amount.ShouldBe(cents);
+            var parameters = ToJObject(SentMessages[0].Content).SelectToken("interactive.action.parameters");
+            parameters.SelectToken("total_amount.value").Value<long>().ShouldBe(total);
+            parameters.SelectToken("total_amount.offset").Value<int>().ShouldBe(100);
+            parameters.SelectToken("order.subtotal.value").Value<long>().ShouldBe(total);
+            parameters.SelectToken("order.items[0].amount.value").Value<long>().ShouldBe(cents);
+            parameters.SelectToken("order.items[0].amount.offset").Value<int>().ShouldBe(100);
+        }
+
         [Fact]
         public async Task EntryShouldReadLegacyTextValueAsNumber()
         {
