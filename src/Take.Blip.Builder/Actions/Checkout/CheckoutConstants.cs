@@ -29,6 +29,7 @@ namespace Take.Blip.Builder.Actions.Checkout
         public const string TUNNEL_ORIGINATOR_METADATA = "#tunnel.originator";
 
         public static readonly TimeSpan NoticeExpiration = TimeSpan.FromHours(24);
+        public static readonly TimeSpan PaymentKeyExpiration = TimeSpan.FromHours(24);
         public static readonly TimeSpan DefaultCommandTimeout = TimeSpan.FromSeconds(10);
 
         /// <summary>

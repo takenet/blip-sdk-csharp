@@ -198,7 +198,8 @@ namespace Take.Blip.Builder.Actions.Checkout
             }
 
             key = Guid.NewGuid().ToString("N");
-            await context.SetVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, key, cancellationToken);
+            // The expiration keeps an interrupted execution from blocking the next entry forever.
+            await context.SetVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, key, cancellationToken, CheckoutConstants.PaymentKeyExpiration);
             return key;
         }
 

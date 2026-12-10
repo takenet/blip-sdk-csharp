@@ -204,5 +204,59 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             // Act + Assert
             (await ExecuteAndGetErrorAsync()).ShouldBe("pix_code_empty");
         }
+
+        [Fact]
+        public async Task CallerCancellationShouldLeaveThePaymentKeyWithA24HourExpiration()
+        {
+            // Arrange
+            using (var callerSource = new CancellationTokenSource())
+            {
+                CheckoutExtension.CreatePaymentCheckoutAsync(
+                        Arg.Any<PaymentCheckoutRequest>(), Arg.Any<System.Collections.Generic.IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                    .Returns<Command>(ci =>
+                    {
+                        callerSource.Cancel();
+                        throw new OperationCanceledException(ci.ArgAt<CancellationToken>(2));
+                    });
+
+                // Act
+                var exception = await Record.ExceptionAsync(() => GetTarget().ExecuteAsync(Context, BuildSettings(), callerSource.Token));
+
+                // Assert
+                exception.ShouldBeAssignableTo<OperationCanceledException>();
+                SetVariables["paymentKey"].ShouldNotBeNullOrWhiteSpace();
+                SetExpirations["paymentKey"].ShouldBe(TimeSpan.FromHours(24));
+                DeletedVariables.ShouldNotContain("paymentKey");
+                GetOutput().ShouldBeNull();
+            }
+        }
+
+        [Fact]
+        public async Task ReentryAfterCallerCancellationShouldReuseTheSameIdempotencyKey()
+        {
+            // Arrange
+            using (var callerSource = new CancellationTokenSource())
+            {
+                CheckoutExtension.CreatePaymentCheckoutAsync(
+                        Arg.Any<PaymentCheckoutRequest>(), Arg.Any<System.Collections.Generic.IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                    .Returns<Command>(ci =>
+                    {
+                        callerSource.Cancel();
+                        throw new OperationCanceledException(ci.ArgAt<CancellationToken>(2));
+                    });
+                await Record.ExceptionAsync(() => GetTarget().ExecuteAsync(Context, BuildSettings(), callerSource.Token));
+            }
+
+            var firstKey = LastRequest.IdempotencyKey;
+            SetPaymentKey(SetVariables["paymentKey"]);
+            SetupCheckoutResult(BuildResult());
+
+            // Act
+            await GetTarget().ExecuteAsync(Context, BuildSettings(), CancellationToken);
+
+            // Assert
+            LastRequest.IdempotencyKey.ShouldBe(firstKey);
+            GetOutput()["status"].Value<string>().ShouldBe("sent");
+        }
     }
 }

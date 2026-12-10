@@ -229,6 +229,27 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         }
 
         [Fact]
+        public async Task NewPaymentKeyShouldBeWrittenWithA24HourExpiration()
+        {
+            // Arrange
+            CheckoutExtension.CreatePaymentCheckoutAsync(
+                    Arg.Any<PaymentCheckoutRequest>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(ci =>
+                {
+                    SetExpirations["paymentKey"].ShouldBe(TimeSpan.FromHours(24));
+                    SetVariables["paymentKey"].ShouldBe(ci.ArgAt<PaymentCheckoutRequest>(0).IdempotencyKey);
+                    return new Command(EnvelopeId.NewId()) { Status = CommandStatus.Success, Resource = BuildResult() };
+                });
+
+            // Act
+            await GetTarget().ExecuteAsync(Context, BuildSettings(), CancellationToken);
+
+            // Assert
+            GetOutput()["status"].Value<string>().ShouldBe("sent");
+            DeletedVariables.ShouldContain("paymentKey");
+        }
+
+        [Fact]
         public async Task EntryShouldTruncateItemNameInOrderButSendFullNameInRequest()
         {
             // Arrange
