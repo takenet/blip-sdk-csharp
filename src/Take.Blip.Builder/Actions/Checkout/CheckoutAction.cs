@@ -17,14 +17,24 @@ using Takenet.Iris.Messaging.Payment;
 namespace Take.Blip.Builder.Actions.Checkout
 {
     /// <summary>
-    /// Represents the Payments action for the Checkout provider. It validates the block, asks the payment application
-    /// to create a checkout through the Iris server, sends the order to the contact and writes the result to the
-    /// output variable. It never lets an exception escape: any failure becomes an error output.
+    /// Represents the Payments action. With the Checkout provider it validates the block, asks the payment application to
+    /// create a checkout through the Iris server, offers the saved card on WhatsApp, sends the order to the contact and
+    /// writes the result to the output variable; on the block exit it handles the saved card buttons, by id only, and
+    /// tells the payment application when the contact leaves a block configured to notify only inside it. With the own
+    /// provider it builds the order from the block settings, without any command. It never lets an exception escape:
+    /// any failure becomes an error output.
     /// </summary>
     public class CheckoutAction : ActionBase<CheckoutSettings>
     {
         private const string ACTION_TYPE = "Payments";
         private const int MAX_BODY_LENGTH = 1024;
+        private const int LAST_FOUR_DIGITS_LENGTH = 4;
+        private const string GENERATED_REFERENCE_PREFIX = "REF";
+        private const string OUTPUT_STATUS = "status";
+        private const string OUTPUT_AWAIT_INPUT = "awaitInput";
+        private const string OUTPUT_CHECKOUT_ID = "checkoutId";
+        private const string OUTPUT_REFERENCE_ID = "referenceId";
+        private const string OUTPUT_ERROR_CODE = "errorCode";
         private static readonly string[] OUTPUT_PARAMETERS_NAME = new string[] { nameof(CheckoutSettings.OutputVariable).ToCamelCase() };
 
         private readonly ICheckoutExtension _checkoutExtension;
@@ -76,11 +86,11 @@ namespace Take.Blip.Builder.Actions.Checkout
             {
                 if (settings.ProcessSavedCardResponse)
                 {
-                    await ProcessExitAsync(context, outputVariable, cancellationToken);
+                    await ProcessExitAsync(context, settings, outputVariable, cancellationToken);
                     return;
                 }
 
-                await ProcessEntryAsync(context, settings, outputVariable, stopwatch, cancellationToken);
+                await ProcessEntryAsync(context, settings, outputVariable, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -89,66 +99,243 @@ namespace Take.Blip.Builder.Actions.Checkout
             catch (Exception)
             {
                 await WriteErrorAsync(context, outputVariable, CheckoutConstants.ERROR_DEPENDENCY_UNAVAILABLE, cancellationToken);
-                LogCommandOutcome(context, stopwatch, CheckoutConstants.ERROR_DEPENDENCY_UNAVAILABLE);
+                LogCommandOutcome(context, CheckoutConstants.PAYMENT_LINK_URI, CommandMethod.Set, stopwatch, CheckoutConstants.ERROR_DEPENDENCY_UNAVAILABLE);
             }
         }
 
-        private async Task ProcessEntryAsync(IContext context, CheckoutSettings settings, string outputVariable, Stopwatch stopwatch, CancellationToken cancellationToken)
+        private async Task ProcessEntryAsync(IContext context, CheckoutSettings settings, string outputVariable, CancellationToken cancellationToken)
         {
-            if (!TryValidateSettings(settings, out var methods, out var items))
+            var block = await ValidateBlockAsync(context, settings, outputVariable, cancellationToken);
+            if (block == null)
+            {
+                return;
+            }
+
+            if (PaymentSettingsValidator.IsOwnProvider(settings))
+            {
+                await SendOwnProviderOrderAsync(context, block, cancellationToken);
+                return;
+            }
+
+            await SendCheckoutOrderAsync(context, block, true, cancellationToken);
+        }
+
+        private async Task<ValidatedBlock> ValidateBlockAsync(IContext context, CheckoutSettings settings, string outputVariable, CancellationToken cancellationToken)
+        {
+            if (!PaymentSettingsValidator.TryValidate(settings, out var methods, out var items))
             {
                 await WriteErrorAsync(context, outputVariable, CheckoutConstants.ERROR_INVALID_SETTINGS, cancellationToken);
-                return;
+                return null;
             }
 
             var channel = PaymentChannelResolver.Resolve(context);
             var isWhatsApp = string.Equals(channel, PaymentCheckoutRequest.CHANNEL_WHATSAPP, StringComparison.Ordinal);
-            var requestMethods = MapMethods(methods);
-
-            if (!isWhatsApp && (ContainsPix(requestMethods) || requestMethods.Count > 1))
+            if (!isWhatsApp && (methods.Length > 1 || !IsLinkMethod(methods[0])))
             {
                 await WriteErrorAsync(context, outputVariable, CheckoutConstants.ERROR_CHANNEL_NOT_SUPPORTED, cancellationToken);
-                return;
+                return null;
             }
 
+            return new ValidatedBlock(settings, methods, items, channel, isWhatsApp, outputVariable);
+        }
+
+        private async Task SendOwnProviderOrderAsync(IContext context, ValidatedBlock block, CancellationToken cancellationToken)
+        {
+            var referenceId = string.IsNullOrWhiteSpace(block.Settings.ReferenceId)
+                ? GENERATED_REFERENCE_PREFIX + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : block.Settings.ReferenceId;
+
+            var link = block.IsWhatsApp ? null : block.Methods[0].PaymentLink.Trim();
+            await SendOrderAsync(context, block, PaymentOrderDetailsFactory.CreateOwnProviderPaymentSettings(block.Methods), referenceId, link, cancellationToken);
+            await context.SetVariableAsync(block.OutputVariable, BuildOutput(CheckoutConstants.STATUS_SENT, false, null, referenceId, null), cancellationToken);
+            await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, cancellationToken);
+        }
+
+        private async Task SendCheckoutOrderAsync(IContext context, ValidatedBlock block, bool isEntry, CancellationToken cancellationToken)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var requestMethods = MapMethods(block.Methods);
             var paymentKey = await GetOrCreatePaymentKeyAsync(context, cancellationToken);
-            var request = BuildRequest(settings, methods, requestMethods, items, channel, paymentKey, context);
-            var response = await SendCommandAsync(request, cancellationToken);
+            var request = BuildRequest(block, requestMethods, paymentKey, context);
+            var metadata = _configuration.ProcessCommandMetadatasToInsert;
+            var response = await SendWithTimeoutAsync(token => _checkoutExtension.CreatePaymentCheckoutAsync(request, metadata, token), cancellationToken);
 
             if (!TryReadResult(response, requestMethods, out var result, out var errorCode))
             {
-                await WriteErrorAsync(context, outputVariable, errorCode, cancellationToken);
-                LogCommandOutcome(context, stopwatch, errorCode);
+                await WriteErrorAsync(context, block.OutputVariable, errorCode, cancellationToken);
+                LogCommandOutcome(context, CheckoutConstants.PAYMENT_LINK_URI, CommandMethod.Set, stopwatch, errorCode);
                 return;
             }
 
-            await SendOrderAsync(context, settings, requestMethods, result, items, isWhatsApp, cancellationToken);
-            await WriteSentAsync(context, settings, outputVariable, paymentKey, result, cancellationToken);
-            LogCommandOutcome(context, stopwatch, CheckoutConstants.STATUS_SENT);
+            if (isEntry && ShouldOfferSavedCard(block) && await TryOfferSavedCardAsync(context, block, paymentKey, result, cancellationToken))
+            {
+                LogCommandOutcome(context, CheckoutConstants.PAYMENT_LINK_URI, CommandMethod.Set, stopwatch, CheckoutConstants.STATUS_WAITING);
+                return;
+            }
+
+            var paymentSettings = PaymentOrderDetailsFactory.CreateCheckoutPaymentSettings(requestMethods, result);
+            await SendOrderAsync(context, block, paymentSettings, result.ReferenceId, result.PaymentLink, cancellationToken);
+            await WriteSentAsync(context, block, paymentKey, result, isEntry, cancellationToken);
+            LogCommandOutcome(context, CheckoutConstants.PAYMENT_LINK_URI, CommandMethod.Set, stopwatch, CheckoutConstants.STATUS_SENT);
         }
 
-        private async Task ProcessExitAsync(IContext context, string outputVariable, CancellationToken cancellationToken)
+        private async Task<bool> TryOfferSavedCardAsync(IContext context, ValidatedBlock block, string paymentKey, PaymentCheckoutResult result, CancellationToken cancellationToken)
         {
-            var output = BuildOutput(CheckoutConstants.STATUS_FREE_TEXT, false, null, null, null);
-            await context.SetVariableAsync(outputVariable, output, cancellationToken);
-            await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_PENDING_VARIABLE, cancellationToken);
-            await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, cancellationToken);
-            await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_NOTICE_VARIABLE, cancellationToken);
+            var stopwatch = Stopwatch.StartNew();
+            var request = new CustomerLastCardRequest { ContractVersion = 1, PurchaseId = result.CheckoutId };
+            var metadata = _configuration.ProcessCommandMetadatasToInsert;
+            var response = await TrySendWithTimeoutAsync(token => _checkoutExtension.GetCustomerLastCardAsync(request, metadata, token), cancellationToken);
+            LogCommandOutcome(context, CheckoutConstants.CUSTOMER_LAST_CARD_URI, CommandMethod.Set, stopwatch, ClassifyOutcome(response));
+
+            if (!TryReadLastCard(response, out var card))
+            {
+                return false;
+            }
+
+            var pending = PaymentStateVariables.SerializePending(result.CheckoutId, card.Id, card.LastFourDigits);
+            await context.SetVariableAsync(CheckoutConstants.PAYMENT_PENDING_VARIABLE, pending, cancellationToken, CheckoutConstants.PendingExpiration);
+            await context.SetVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, paymentKey, cancellationToken, CheckoutConstants.PendingExpiration);
+            await SendContentAsync(context, SavedCardOfferFactory.Create(block.Items, card.Id, card.LastFourDigits), cancellationToken);
+            var output = BuildOutput(CheckoutConstants.STATUS_WAITING, true, result.CheckoutId, result.ReferenceId, null);
+            await context.SetVariableAsync(block.OutputVariable, output, cancellationToken);
+            return true;
         }
 
-        private async Task SendOrderAsync(IContext context, CheckoutSettings settings, IReadOnlyList<string> requestMethods, PaymentCheckoutResult result, IReadOnlyList<PaymentProductItem> items, bool isWhatsApp, CancellationToken cancellationToken)
+        private async Task ProcessExitAsync(IContext context, CheckoutSettings settings, string outputVariable, CancellationToken cancellationToken)
+        {
+            if (PaymentSettingsValidator.IsOwnProvider(settings))
+            {
+                await WriteFreeTextAsync(context, outputVariable, cancellationToken);
+                return;
+            }
+
+            var inBlock = PaymentSettingsValidator.IsCheckoutInBlock(settings);
+            var pending = await context.GetVariableAsync(CheckoutConstants.PAYMENT_PENDING_VARIABLE, cancellationToken);
+            if (PaymentStateVariables.TryReadPending(pending, out var purchaseId, out var cardId))
+            {
+                await ProcessSavedCardAnswerAsync(context, settings, outputVariable, purchaseId, cardId, cancellationToken);
+                return;
+            }
+
+            if (inBlock)
+            {
+                var notice = await context.GetVariableAsync(CheckoutConstants.PAYMENT_NOTICE_VARIABLE, cancellationToken);
+                if (PaymentStateVariables.TryReadNotice(notice, out var noticePurchaseId))
+                {
+                    await LeaveBlockAsync(context, outputVariable, noticePurchaseId, cancellationToken);
+                    return;
+                }
+            }
+
+            await WriteFreeTextAsync(context, outputVariable, cancellationToken);
+        }
+
+        private async Task ProcessSavedCardAnswerAsync(IContext context, CheckoutSettings settings, string outputVariable, string purchaseId, string cardId, CancellationToken cancellationToken)
+        {
+            var buttonId = ButtonReplyReader.Read(context.Input.Message);
+            if (string.Equals(buttonId, CheckoutConstants.PAY_ONE_CLICK_BUTTON_PREFIX + cardId, StringComparison.Ordinal))
+            {
+                await PayWithSavedCardAsync(context, settings, outputVariable, purchaseId, cardId, cancellationToken);
+                return;
+            }
+
+            if (string.Equals(buttonId, CheckoutConstants.ACCESS_PAYMENT_LINK_BUTTON, StringComparison.Ordinal))
+            {
+                var block = await ValidateBlockAsync(context, settings, outputVariable, cancellationToken);
+                if (block != null)
+                {
+                    await SendCheckoutOrderAsync(context, block, false, cancellationToken);
+                }
+
+                return;
+            }
+
+            if (PaymentSettingsValidator.IsCheckoutInBlock(settings))
+            {
+                await DeleteNotificationAsync(context, purchaseId, cancellationToken);
+            }
+
+            await WriteFreeTextAsync(context, outputVariable, cancellationToken);
+        }
+
+        private async Task PayWithSavedCardAsync(IContext context, CheckoutSettings settings, string outputVariable, string purchaseId, string cardId, CancellationToken cancellationToken)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var request = new SavedCardPaymentRequest
+            {
+                ContractVersion = 1,
+                PurchaseId = purchaseId,
+                CardId = cardId,
+                IdempotencyKey = SavedCardIdempotencyKey.Create(purchaseId, context.Input.Message?.Id)
+            };
+            var metadata = _configuration.ProcessCommandMetadatasToInsert;
+            var response = await TrySendWithTimeoutAsync(token => _checkoutExtension.PayWithSavedCardAsync(request, metadata, token), cancellationToken);
+            var outcome = response?.Status == CommandStatus.Success && !(response.Resource is SavedCardPaymentResult)
+                ? CheckoutConstants.ERROR_DEPENDENCY_UNAVAILABLE
+                : ClassifyOutcome(response);
+            LogCommandOutcome(context, CheckoutConstants.SAVED_CARD_URI, CommandMethod.Set, stopwatch, outcome);
+
+            if (!string.Equals(outcome, CheckoutConstants.OUTCOME_SUCCESS, StringComparison.Ordinal))
+            {
+                await WriteErrorAsync(context, outputVariable, outcome, cancellationToken);
+                return;
+            }
+
+            var inBlock = PaymentSettingsValidator.IsCheckoutInBlock(settings);
+            var previous = PaymentStateVariables.ReadOutput(await context.GetVariableAsync(outputVariable, cancellationToken));
+            var referenceId = PaymentStateVariables.ReadString(previous, OUTPUT_REFERENCE_ID);
+            var output = BuildOutput(CheckoutConstants.STATUS_CARD_PAYMENT_REQUESTED, inBlock, purchaseId, referenceId, null);
+            await context.SetVariableAsync(outputVariable, output, cancellationToken);
+
+            if (inBlock)
+            {
+                var paymentKey = await GetOrCreatePaymentKeyAsync(context, cancellationToken);
+                await KeepWaitingAsync(context, paymentKey, purchaseId, cancellationToken);
+                return;
+            }
+
+            await DeleteStateVariablesAsync(context, cancellationToken);
+        }
+
+        private async Task LeaveBlockAsync(IContext context, string outputVariable, string purchaseId, CancellationToken cancellationToken)
+        {
+            await DeleteNotificationAsync(context, purchaseId, cancellationToken);
+
+            var previous = PaymentStateVariables.ReadOutput(await context.GetVariableAsync(outputVariable, cancellationToken));
+            var status = PaymentStateVariables.ReadString(previous, OUTPUT_STATUS);
+            if (!string.Equals(status, CheckoutConstants.STATUS_CARD_PAYMENT_REQUESTED, StringComparison.Ordinal))
+            {
+                status = CheckoutConstants.STATUS_SENT;
+            }
+
+            var checkoutId = PaymentStateVariables.ReadString(previous, OUTPUT_CHECKOUT_ID) ?? purchaseId;
+            var referenceId = PaymentStateVariables.ReadString(previous, OUTPUT_REFERENCE_ID);
+            await context.SetVariableAsync(outputVariable, BuildOutput(status, false, checkoutId, referenceId, null), cancellationToken);
+            await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_NOTICE_VARIABLE, cancellationToken);
+            await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, cancellationToken);
+        }
+
+        private async Task DeleteNotificationAsync(IContext context, string purchaseId, CancellationToken cancellationToken)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var metadata = _configuration.ProcessCommandMetadatasToInsert;
+            var response = await TrySendWithTimeoutAsync(token => _checkoutExtension.DeletePaymentNotificationAsync(purchaseId, metadata, token), cancellationToken);
+            LogCommandOutcome(context, CheckoutConstants.PAYMENT_NOTIFICATION_URI_TEMPLATE, CommandMethod.Delete, stopwatch, ClassifyOutcome(response));
+        }
+
+        private async Task SendOrderAsync(IContext context, ValidatedBlock block, IReadOnlyList<JsonDocument> paymentSettings, string referenceId, string link, CancellationToken cancellationToken)
         {
             Document content;
-            if (isWhatsApp)
+            if (block.IsWhatsApp)
             {
-                content = PaymentOrderDetailsFactory.Create(settings, ResolveOrderType(settings), requestMethods, result, items);
+                content = PaymentOrderDetailsFactory.Create(block.Settings, ResolveOrderType(block.Settings), referenceId, paymentSettings, block.Items);
             }
             else
             {
                 content = new Lime.Messaging.Contents.WebLink
                 {
-                    Text = TextLimiter.Truncate(settings.Message, MAX_BODY_LENGTH),
-                    Uri = new Uri(result.PaymentLink)
+                    Text = TextLimiter.Truncate(block.Settings.Message, MAX_BODY_LENGTH),
+                    Uri = new Uri(link)
                 };
             }
 
@@ -203,54 +390,161 @@ namespace Take.Blip.Builder.Actions.Checkout
             return key;
         }
 
-        private async Task<Command> SendCommandAsync(PaymentCheckoutRequest request, CancellationToken cancellationToken)
+        private async Task<Command> SendWithTimeoutAsync(Func<CancellationToken, Task<Command>> send, CancellationToken cancellationToken)
         {
             using (var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 timeoutSource.CancelAfter(_commandTimeout);
-                return await _checkoutExtension.CreatePaymentCheckoutAsync(request, _configuration.ProcessCommandMetadatasToInsert, timeoutSource.Token);
+                return await send(timeoutSource.Token);
             }
         }
 
-        private async Task WriteSentAsync(IContext context, CheckoutSettings settings, string outputVariable, string paymentKey, PaymentCheckoutResult result, CancellationToken cancellationToken)
+        private async Task<Command> TrySendWithTimeoutAsync(Func<CancellationToken, Task<Command>> send, CancellationToken cancellationToken)
         {
-            var inBlock = string.Equals(ResolveNotificationScope(settings), CheckoutSettings.NOTIFICATION_SCOPE_IN_BLOCK, StringComparison.Ordinal);
+            try
+            {
+                return await SendWithTimeoutAsync(send, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // Timeout and transport errors are classified by the caller like a command without response.
+                return null;
+            }
+        }
+
+        private async Task WriteSentAsync(IContext context, ValidatedBlock block, string paymentKey, PaymentCheckoutResult result, bool isEntry, CancellationToken cancellationToken)
+        {
+            var inBlock = PaymentSettingsValidator.IsCheckoutInBlock(block.Settings);
             var output = BuildOutput(CheckoutConstants.STATUS_SENT, inBlock, result.CheckoutId, result.ReferenceId, null);
-            await context.SetVariableAsync(outputVariable, output, cancellationToken);
+            await context.SetVariableAsync(block.OutputVariable, output, cancellationToken);
 
             if (inBlock)
             {
-                await context.SetVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, paymentKey, cancellationToken, CheckoutConstants.NoticeExpiration);
-                var notice = new JObject { ["purchaseId"] = result.CheckoutId }.ToString(Formatting.None);
-                await context.SetVariableAsync(CheckoutConstants.PAYMENT_NOTICE_VARIABLE, notice, cancellationToken, CheckoutConstants.NoticeExpiration);
+                await KeepWaitingAsync(context, paymentKey, result.CheckoutId, cancellationToken, !isEntry);
             }
-            else
+            else if (isEntry)
             {
                 await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, cancellationToken);
             }
+            else
+            {
+                await DeleteStateVariablesAsync(context, cancellationToken);
+            }
         }
 
-        private async Task WriteErrorAsync(IContext context, string outputVariable, string errorCode, CancellationToken cancellationToken)
+        private static async Task KeepWaitingAsync(IContext context, string paymentKey, string purchaseId, CancellationToken cancellationToken, bool deletePending = true)
+        {
+            await context.SetVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, paymentKey, cancellationToken, CheckoutConstants.NoticeExpiration);
+            await context.SetVariableAsync(CheckoutConstants.PAYMENT_NOTICE_VARIABLE, PaymentStateVariables.SerializeNotice(purchaseId), cancellationToken, CheckoutConstants.NoticeExpiration);
+            if (deletePending)
+            {
+                await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_PENDING_VARIABLE, cancellationToken);
+            }
+        }
+
+        private static async Task WriteFreeTextAsync(IContext context, string outputVariable, CancellationToken cancellationToken)
+        {
+            var output = BuildOutput(CheckoutConstants.STATUS_FREE_TEXT, false, null, null, null);
+            await context.SetVariableAsync(outputVariable, output, cancellationToken);
+            await DeleteStateVariablesAsync(context, cancellationToken);
+        }
+
+        private static async Task WriteErrorAsync(IContext context, string outputVariable, string errorCode, CancellationToken cancellationToken)
         {
             var output = BuildOutput(CheckoutConstants.STATUS_ERROR, false, null, null, errorCode);
             await context.SetVariableAsync(outputVariable, output, cancellationToken);
-            await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, cancellationToken);
+            await DeleteStateVariablesAsync(context, cancellationToken);
+        }
+
+        private static async Task DeleteStateVariablesAsync(IContext context, CancellationToken cancellationToken)
+        {
             await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_PENDING_VARIABLE, cancellationToken);
+            await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_KEY_VARIABLE, cancellationToken);
             await context.DeleteVariableAsync(CheckoutConstants.PAYMENT_NOTICE_VARIABLE, cancellationToken);
         }
 
-        private void LogCommandOutcome(IContext context, Stopwatch stopwatch, string outcome)
+        private void LogCommandOutcome(IContext context, string uri, CommandMethod method, Stopwatch stopwatch, string outcome)
         {
             var logData = new JObject
             {
-                ["uri"] = CheckoutConstants.PAYMENT_LINK_URI,
-                ["method"] = CommandMethod.Set.ToString(),
+                ["uri"] = uri,
+                ["method"] = method.ToString(),
                 ["status"] = outcome,
                 ["elapsedMilliseconds"] = stopwatch.ElapsedMilliseconds
             };
 
             this.LogExecution(_blipMonitoringLogger, context, logData);
         }
+
+        private static string ClassifyOutcome(Command response)
+        {
+            if (response == null)
+            {
+                return CheckoutConstants.ERROR_DEPENDENCY_UNAVAILABLE;
+            }
+
+            return response.Status == CommandStatus.Success ? CheckoutConstants.OUTCOME_SUCCESS : MapFailure(response.Reason);
+        }
+
+        private static bool ShouldOfferSavedCard(ValidatedBlock block)
+        {
+            if (!block.Settings.SavedCardOffer || !block.IsWhatsApp)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < block.Methods.Length; i++)
+            {
+                if (IsLinkMethod(block.Methods[i]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TryReadLastCard(Command response, out CustomerLastCardResult card)
+        {
+            card = null;
+            if (response == null
+                || response.Status != CommandStatus.Success
+                || !(response.Resource is CustomerLastCardResult result)
+                || result.HasCard != true
+                || string.IsNullOrWhiteSpace(result.Id)
+                || !IsLastFourDigits(result.LastFourDigits))
+            {
+                return false;
+            }
+
+            card = result;
+            return true;
+        }
+
+        private static bool IsLastFourDigits(string value)
+        {
+            if (value == null || value.Length != LAST_FOUR_DIGITS_LENGTH)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (value[i] < '0' || value[i] > '9')
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsLinkMethod(PaymentMethodSettings method)
+            => string.Equals(method.PaymentMethod, CheckoutSettings.PAYMENT_METHOD_LINK, StringComparison.Ordinal);
 
         private static string ResolveOutputVariable(CheckoutSettings settings)
             => string.IsNullOrWhiteSpace(settings.OutputVariable) ? CheckoutConstants.DEFAULT_OUTPUT_VARIABLE : settings.OutputVariable.Trim();
@@ -259,124 +553,19 @@ namespace Take.Blip.Builder.Actions.Checkout
         {
             var output = new JObject
             {
-                ["status"] = status,
-                ["awaitInput"] = awaitInput,
-                ["checkoutId"] = checkoutId,
-                ["referenceId"] = referenceId,
-                ["errorCode"] = errorCode
+                [OUTPUT_STATUS] = status,
+                [OUTPUT_AWAIT_INPUT] = awaitInput,
+                [OUTPUT_CHECKOUT_ID] = checkoutId,
+                [OUTPUT_REFERENCE_ID] = referenceId,
+                [OUTPUT_ERROR_CODE] = errorCode
             };
 
             return output.ToString(Formatting.None);
         }
 
-        private static bool TryValidateSettings(CheckoutSettings settings, out PaymentMethodSettings[] methods, out List<PaymentProductItem> items)
+        private static PaymentCheckoutRequest BuildRequest(ValidatedBlock block, IReadOnlyList<string> requestMethods, string paymentKey, IContext context)
         {
-            methods = null;
-            items = null;
-
-            if (!string.Equals(settings.Provider, CheckoutSettings.PROVIDER_CHECKOUT, StringComparison.Ordinal)
-                || string.IsNullOrWhiteSpace(settings.Merchant)
-                || !string.Equals(settings.Currency, CheckoutSettings.CURRENCY_BRL, StringComparison.Ordinal)
-                || string.IsNullOrWhiteSpace(settings.Message)
-                || !IsTypeValid(settings.Type)
-                || !IsNotificationScopeValid(settings.NotificationScope))
-            {
-                return false;
-            }
-
-            return TryValidateMethods(settings.Provider, settings.PaymentMethods, out methods)
-                   && PaymentProductsReader.TryRead(settings.Products, out items);
-        }
-
-        private static bool TryValidateMethods(string blockProvider, PaymentMethodSettings[] methods, out PaymentMethodSettings[] validated)
-        {
-            validated = null;
-            if (methods == null || methods.Length < 1 || methods.Length > 2)
-            {
-                return false;
-            }
-
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (var i = 0; i < methods.Length; i++)
-            {
-                var method = methods[i];
-                if (method == null
-                    || (method.Provider != null && !string.Equals(method.Provider, blockProvider, StringComparison.Ordinal))
-                    || !IsSupportedMethod(method.PaymentMethod)
-                    || !seen.Add(method.PaymentMethod)
-                    || !IsStatusMessagesValid(method.PaymentMethod, method.StatusMessages))
-                {
-                    return false;
-                }
-            }
-
-            validated = methods;
-            return true;
-        }
-
-        private static bool IsSupportedMethod(string method)
-            => string.Equals(method, CheckoutSettings.PAYMENT_METHOD_LINK, StringComparison.Ordinal)
-               || string.Equals(method, CheckoutSettings.PAYMENT_METHOD_PIX, StringComparison.Ordinal);
-
-        private static bool IsStatusMessagesValid(string method, PaymentStatusMessagesSettings messages)
-        {
-            if (messages == null || string.IsNullOrWhiteSpace(messages.Mode))
-            {
-                return false;
-            }
-
-            if (string.Equals(messages.Mode, PaymentStatusMessages.MODE_DEFAULT, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (!string.Equals(messages.Mode, PaymentStatusMessages.MODE_CUSTOM, StringComparison.Ordinal)
-                || string.IsNullOrWhiteSpace(messages.Approved))
-            {
-                return false;
-            }
-
-            return string.Equals(method, CheckoutSettings.PAYMENT_METHOD_LINK, StringComparison.Ordinal)
-                ? !string.IsNullOrWhiteSpace(messages.Denied)
-                : !string.IsNullOrWhiteSpace(messages.Expired);
-        }
-
-        private static bool IsTypeValid(string type)
-            => string.IsNullOrWhiteSpace(type)
-               || string.Equals(type, CheckoutSettings.TYPE_DIGITAL_GOODS, StringComparison.Ordinal)
-               || string.Equals(type, CheckoutSettings.TYPE_PHYSICAL_GOODS, StringComparison.Ordinal);
-
-        private static bool IsNotificationScopeValid(JToken scope)
-        {
-            if (scope == null || scope.Type == JTokenType.Null)
-            {
-                return true;
-            }
-
-            if (scope.Type != JTokenType.String)
-            {
-                return false;
-            }
-
-            var value = scope.Value<string>();
-            return string.Equals(value, CheckoutSettings.NOTIFICATION_SCOPE_UNTIL_24H, StringComparison.Ordinal)
-                   || string.Equals(value, CheckoutSettings.NOTIFICATION_SCOPE_IN_BLOCK, StringComparison.Ordinal);
-        }
-
-        private static string ResolveNotificationScope(CheckoutSettings settings)
-        {
-            var scope = settings.NotificationScope;
-            if (scope != null && scope.Type == JTokenType.String
-                && string.Equals(scope.Value<string>(), CheckoutSettings.NOTIFICATION_SCOPE_IN_BLOCK, StringComparison.Ordinal))
-            {
-                return CheckoutSettings.NOTIFICATION_SCOPE_IN_BLOCK;
-            }
-
-            return CheckoutSettings.NOTIFICATION_SCOPE_UNTIL_24H;
-        }
-
-        private static PaymentCheckoutRequest BuildRequest(CheckoutSettings settings, PaymentMethodSettings[] methods, IReadOnlyList<string> requestMethods, IReadOnlyList<PaymentProductItem> items, string channel, string paymentKey, IContext context)
-        {
+            var items = block.Items;
             var checkoutItems = new PaymentCheckoutItem[items.Count];
             for (var i = 0; i < items.Count; i++)
             {
@@ -393,15 +582,15 @@ namespace Take.Blip.Builder.Actions.Checkout
                 ContractVersion = 1,
                 IdempotencyKey = paymentKey,
                 ContactIdentity = context.UserIdentity?.ToString(),
-                Channel = channel,
+                Channel = block.Channel,
                 BlockId = context.GetCurrentStateId(),
-                MerchantId = settings.Merchant,
-                Currency = settings.Currency,
+                MerchantId = block.Settings.Merchant,
+                Currency = block.Settings.Currency,
                 Items = checkoutItems,
                 PaymentMethods = ToStringArray(requestMethods),
-                ProductType = MapProductType(settings.Type),
-                LinkMessages = BuildStatusMessages(methods, CheckoutSettings.PAYMENT_METHOD_LINK),
-                PixMessages = BuildStatusMessages(methods, CheckoutSettings.PAYMENT_METHOD_PIX)
+                ProductType = MapProductType(block.Settings.Type),
+                LinkMessages = BuildStatusMessages(block.Methods, CheckoutSettings.PAYMENT_METHOD_LINK),
+                PixMessages = BuildStatusMessages(block.Methods, CheckoutSettings.PAYMENT_METHOD_PIX)
             };
         }
 
@@ -534,6 +723,31 @@ namespace Take.Blip.Builder.Actions.Checkout
                 Denied = source.Denied,
                 Expired = source.Expired
             };
+        }
+
+        private sealed class ValidatedBlock
+        {
+            public ValidatedBlock(CheckoutSettings settings, PaymentMethodSettings[] methods, List<PaymentProductItem> items, string channel, bool isWhatsApp, string outputVariable)
+            {
+                Settings = settings;
+                Methods = methods;
+                Items = items;
+                Channel = channel;
+                IsWhatsApp = isWhatsApp;
+                OutputVariable = outputVariable;
+            }
+
+            public CheckoutSettings Settings { get; }
+
+            public PaymentMethodSettings[] Methods { get; }
+
+            public List<PaymentProductItem> Items { get; }
+
+            public string Channel { get; }
+
+            public bool IsWhatsApp { get; }
+
+            public string OutputVariable { get; }
         }
     }
 }

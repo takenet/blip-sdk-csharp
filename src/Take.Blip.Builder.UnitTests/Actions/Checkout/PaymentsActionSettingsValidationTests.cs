@@ -37,7 +37,7 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         }
 
         [Fact]
-        public async Task OwnProviderShouldBeInvalidSettingsBeforePay32()
+        public async Task OwnProviderWithCheckoutSettingsShouldBeInvalidSettings()
         {
             await AssertInvalidSettingsAsync(BuildSettings(provider: CheckoutSettings.PROVIDER_OWN));
         }
@@ -194,12 +194,6 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             LastRequest.ProductType.ShouldBe(productType);
             var order = JObject.Parse(JsonConvert.SerializeObject(SentMessages[0].Content));
             order.SelectToken("interactive.action.parameters.type").Value<string>().ShouldBe(orderType);
-        }
-
-        [Fact]
-        public async Task OwnProviderShouldBeInvalidSettingsWhateverTheNotificationScope()
-        {
-            await AssertInvalidSettingsAsync(BuildSettings(provider: CheckoutSettings.PROVIDER_OWN, notificationScope: JValue.CreateString("anything")));
         }
 
         [Fact]

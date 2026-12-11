@@ -29,6 +29,10 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         private const string STATE_KEY = "stateId@" + FLOW_ID;
         private const string REFERENCE_FILE = "payment-block-v0.2.json";
         private const string IN_BLOCK_REFERENCE_FILE = "payment-block-v0.2.in-block.json";
+        private const string PURCHASE_ID = "0b6e2c8f-91a4-4f3d-8e2b-5c7d9a1e3f60";
+        private const string CARD_ID = "9f3e1c2a-7b4d-4e8f-a1b2-c3d4e5f60718";
+        private const string PAY_BUTTON = "PAY_ONE_CLICK_" + CARD_ID;
+        private const string ACCESS_PAYMENT_LINK_BUTTON = "ACCESS_PAYMENT_LINK";
 
         private readonly InMemoryContextExtension _contextExtension = new InMemoryContextExtension();
         private readonly List<Message> _sentMessages = new List<Message>();
@@ -147,8 +151,89 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
 
             // Assert
             _contextExtension.Get(STATE_KEY).ShouldBe("success-output");
-            JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("sent");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("sent");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
             _contextExtension.Get("paymentKey").ShouldBeNull();
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().PayWithSavedCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Theory]
+        [InlineData(REFERENCE_FILE, true)]
+        [InlineData(REFERENCE_FILE, false)]
+        [InlineData(IN_BLOCK_REFERENCE_FILE, false)]
+        public async Task NoWaitPathShouldMatchThePreviousBlockShape(string referenceFile, bool success)
+        {
+            // Arrange
+            var currentBlock = FixtureLoader.ReadObject(referenceFile);
+            var previousBlock = ToPreviousBlockShape(currentBlock);
+
+            // Act
+            var current = await RunNoWaitEntryAsync(currentBlock, success);
+            var previous = await RunNoWaitEntryAsync(previousBlock, success);
+
+            // Assert
+            current.ShouldBe(previous);
+            current.ShouldStartWith(success ? "success-output|" : "error-output|");
+        }
+
+        [Fact]
+        public async Task InBlock_SavedCard_After24Hours_NextMessageGoesToTheDefaultOutput()
+        {
+            // Arrange
+            var flow = await EnterInBlockWithSavedCardOfferAsync();
+            await GetTarget().ProcessInputAsync(ButtonMessage(PAY_BUTTON), flow, CancellationToken);
+            _contextExtension.AdvanceTime(TimeSpan.FromHours(24));
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("ok"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("fallback");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("free_text");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            await CheckoutExtension.ReceivedWithAnyArgs(1).GetCustomerLastCardAsync(default, default, default);
+            await CheckoutExtension.ReceivedWithAnyArgs(1).PayWithSavedCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentNotice").ShouldBeNull();
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Theory]
+        [InlineData(REFERENCE_FILE)]
+        [InlineData(IN_BLOCK_REFERENCE_FILE)]
+        public async Task SavedCardOffer_After30Minutes_NextMessageGoesToTheDefaultOutput(string referenceFile)
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+            SetupSavedCard();
+            SetupDelete();
+            var flow = BuildFlow(referenceFile);
+            await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+            JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("waiting");
+            _contextExtension.AdvanceTime(TimeSpan.FromMinutes(30));
+
+            // Act
+            await GetTarget().ProcessInputAsync(ButtonMessage(PAY_BUTTON), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("fallback");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("free_text");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            await CheckoutExtension.ReceivedWithAnyArgs(1).GetCustomerLastCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().PayWithSavedCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentPending").ShouldBeNull();
             _sentMessages.Count.ShouldBe(1);
         }
 
@@ -210,23 +295,342 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         }
 
         [Fact]
-        public async Task InBlock_NextMessageShouldGoToTheDefaultOutput()
+        public async Task InBlock_AfterSent_After24Hours_NextMessageGoesToTheDefaultOutput()
         {
             // Arrange
             SetupCheckout(BuildSuccess());
+            SetupDelete();
+            var flow = BuildFlow(IN_BLOCK_REFERENCE_FILE);
+            await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+            _contextExtension.Get(STATE_KEY).ShouldBe(PAYMENT_STATE_ID);
+            _contextExtension.AdvanceTime(TimeSpan.FromHours(24));
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("ok"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("fallback");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("free_text");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentNotice").ShouldBeNull();
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task InBlock_FirstMessage_GoesToSuccessExit()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupDelete();
             var flow = BuildFlow(IN_BLOCK_REFERENCE_FILE);
             await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
 
             // Act
+            await GetTarget().ProcessInputAsync(TextMessage("card\u00e1pio"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("success-output");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("sent");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentNotice").ShouldBeNull();
+            await CheckoutExtension.Received(1).DeletePaymentNotificationAsync(PURCHASE_ID, Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>());
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task WaitingShouldStayInTheBlockForTheAnswer()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+
+            // Act
+            await GetTarget().ProcessInputAsync(Message, BuildFlow(REFERENCE_FILE), CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe(PAYMENT_STATE_ID);
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("waiting");
+            output["awaitInput"].Value<bool>().ShouldBeTrue();
+            _contextExtension.Get("paymentKey").ShouldNotBeNull();
+            _contextExtension.Get("paymentPending").ShouldNotBeNull();
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task Until24h_SavedCard_GoesToTheSuccessOutputWithoutWaiting()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+            SetupSavedCard();
+            var flow = BuildFlow(REFERENCE_FILE);
             await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+
+            // Act
+            await GetTarget().ProcessInputAsync(ButtonMessage(PAY_BUTTON), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("success-output");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("card_payment_requested");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentPending").ShouldBeNull();
+            _contextExtension.Get("paymentNotice").ShouldBeNull();
+            await CheckoutExtension.ReceivedWithAnyArgs(1).PayWithSavedCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task InBlock_SavedCard_ReturnsToTheBlockAndWaits()
+        {
+            // Arrange
+            var flow = await EnterInBlockWithSavedCardOfferAsync();
+            var paymentKey = _contextExtension.Get("paymentKey");
+
+            // Act
+            await GetTarget().ProcessInputAsync(ButtonMessage(PAY_BUTTON), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe(PAYMENT_STATE_ID);
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("card_payment_requested");
+            output["awaitInput"].Value<bool>().ShouldBeTrue();
+            _contextExtension.Get("paymentKey").ShouldBe(paymentKey);
+            _contextExtension.GetExpiration("paymentKey").ShouldBe(TimeSpan.FromHours(24));
+            JObject.Parse(_contextExtension.Get("paymentNotice"))["purchaseId"].Value<string>().ShouldBe(PURCHASE_ID);
+            _contextExtension.GetExpiration("paymentNotice").ShouldBe(TimeSpan.FromHours(24));
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            await CheckoutExtension.ReceivedWithAnyArgs(1).GetCustomerLastCardAsync(default, default, default);
+            await CheckoutExtension.ReceivedWithAnyArgs(1).PayWithSavedCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task InBlock_SavedCard_NextMessageSendsDeleteAndGoesToTheSuccessOutput()
+        {
+            // Arrange
+            var flow = await EnterInBlockWithSavedCardOfferAsync();
+            await GetTarget().ProcessInputAsync(ButtonMessage(PAY_BUTTON), flow, CancellationToken);
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("ok"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("success-output");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("card_payment_requested");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            await CheckoutExtension.Received(1).DeletePaymentNotificationAsync(PURCHASE_ID, Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>());
+            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
+            await CheckoutExtension.ReceivedWithAnyArgs(1).PayWithSavedCardAsync(default, default, default);
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentNotice").ShouldBeNull();
+            _contextExtension.Get("paymentPending").ShouldBeNull();
+            _sentMessages.Count.ShouldBe(1);
+        }
+
+        [Fact]
+        public async Task InBlock_AccessPaymentLink_ReturnsToTheBlockAndWaits()
+        {
+            // Arrange
+            var requests = CaptureCheckoutRequests();
+            var flow = await EnterInBlockWithSavedCardOfferAsync();
+
+            // Act
+            await GetTarget().ProcessInputAsync(ButtonMessage(ACCESS_PAYMENT_LINK_BUTTON), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe(PAYMENT_STATE_ID);
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("sent");
+            output["awaitInput"].Value<bool>().ShouldBeTrue();
+            requests.Count.ShouldBe(2);
+            requests[1].IdempotencyKey.ShouldBe(requests[0].IdempotencyKey);
+            _contextExtension.Get("paymentKey").ShouldBe(requests[0].IdempotencyKey);
+            JObject.Parse(_contextExtension.Get("paymentNotice"))["purchaseId"].Value<string>().ShouldBe(PURCHASE_ID);
+            await CheckoutExtension.ReceivedWithAnyArgs(1).GetCustomerLastCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().PayWithSavedCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _sentMessages.Count.ShouldBe(2);
+        }
+
+        [Fact]
+        public async Task InBlock_AccessPaymentLink_NextMessageSendsDeleteAndGoesToTheSuccessOutput()
+        {
+            // Arrange
+            var flow = await EnterInBlockWithSavedCardOfferAsync();
+            await GetTarget().ProcessInputAsync(ButtonMessage(ACCESS_PAYMENT_LINK_BUTTON), flow, CancellationToken);
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("ok"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("success-output");
+            var output = JObject.Parse(_contextExtension.Get("payment"));
+            output["status"].Value<string>().ShouldBe("sent");
+            output["awaitInput"].Value<bool>().ShouldBeFalse();
+            await CheckoutExtension.Received(1).DeletePaymentNotificationAsync(PURCHASE_ID, Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>());
+            await CheckoutExtension.ReceivedWithAnyArgs(2).CreatePaymentCheckoutAsync(default, default, default);
+            _contextExtension.Get("paymentKey").ShouldBeNull();
+            _contextExtension.Get("paymentNotice").ShouldBeNull();
+            _sentMessages.Count.ShouldBe(2);
+        }
+
+        [Fact]
+        public async Task FreeTextAfterTheOfferShouldGoToTheDefaultOutput()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+            var flow = BuildFlow(REFERENCE_FILE);
+            await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("Cart\u00e3o final 1234"), flow, CancellationToken);
 
             // Assert
             _contextExtension.Get(STATE_KEY).ShouldBe("fallback");
             JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("free_text");
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().PayWithSavedCardAsync(default, default, default);
+            await CheckoutExtension.DidNotReceiveWithAnyArgs().DeletePaymentNotificationAsync(default, default, default);
+            _contextExtension.Get("paymentPending").ShouldBeNull();
+        }
+
+        [Fact]
+        public async Task InBlock_FreeTextOnOffer_GoesToDefaultExit()
+        {
+            // Arrange
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+            SetupDelete();
+            var flow = BuildFlow(IN_BLOCK_REFERENCE_FILE);
+            await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+
+            // Act
+            await GetTarget().ProcessInputAsync(TextMessage("quero falar com atendente"), flow, CancellationToken);
+
+            // Assert
+            _contextExtension.Get(STATE_KEY).ShouldBe("fallback");
+            JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("free_text");
+            await CheckoutExtension.Received(1).DeletePaymentNotificationAsync(PURCHASE_ID, Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>());
             _contextExtension.Get("paymentKey").ShouldBeNull();
-            _contextExtension.Get("paymentNotice").ShouldBeNull();
-            await CheckoutExtension.ReceivedWithAnyArgs(1).CreatePaymentCheckoutAsync(default, default, default);
-            _sentMessages.Count.ShouldBe(1);
+            _contextExtension.Get("paymentPending").ShouldBeNull();
+        }
+
+        private async Task<string> RunNoWaitEntryAsync(JObject block, bool success)
+        {
+            _contextExtension.Clear();
+            _sentMessages.Clear();
+            CheckoutExtension.ClearReceivedCalls();
+            SetupCheckout(success
+                ? BuildSuccess()
+                : new Command(EnvelopeId.NewId())
+                {
+                    Status = CommandStatus.Failure,
+                    Reason = new Reason { Code = 101, Description = "seller_not_found" }
+                });
+
+            await GetTarget().ProcessInputAsync(Message, BuildFlow(block), CancellationToken);
+
+            var calls = CheckoutExtension.ReceivedCalls().Select(call => call.GetMethodInfo().Name);
+            return string.Join(
+                "|",
+                _contextExtension.Get(STATE_KEY),
+                _contextExtension.Get("payment"),
+                _contextExtension.Get("paymentKey") ?? "no-key",
+                _contextExtension.Get("paymentNotice") ?? "no-notice",
+                _sentMessages.Count.ToString(),
+                string.Join(",", calls));
+        }
+
+        private static JObject ToPreviousBlockShape(JObject block)
+        {
+            var previous = (JObject)block.DeepClone();
+            ((JArray)previous["outputs"]).RemoveAt(0);
+            previous.SelectToken("outputActions[0]")["conditions"] = new JArray(
+                new JObject { ["source"] = "context", ["variable"] = "paymentKey", ["comparison"] = "exists" });
+            return previous;
+        }
+
+        private async Task<Flow> EnterInBlockWithSavedCardOfferAsync()
+        {
+            SetupCheckout(BuildSuccess());
+            SetupLastCard();
+            SetupSavedCard();
+            SetupDelete();
+            var flow = BuildFlow(IN_BLOCK_REFERENCE_FILE);
+            await GetTarget().ProcessInputAsync(Message, flow, CancellationToken);
+            _contextExtension.Get(STATE_KEY).ShouldBe(PAYMENT_STATE_ID);
+            JObject.Parse(_contextExtension.Get("payment"))["status"].Value<string>().ShouldBe("waiting");
+            return flow;
+        }
+
+        private List<PaymentCheckoutRequest> CaptureCheckoutRequests()
+        {
+            var requests = new List<PaymentCheckoutRequest>();
+            CheckoutExtension
+                .When(e => e.CreatePaymentCheckoutAsync(Arg.Any<PaymentCheckoutRequest>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()))
+                .Do(ci => requests.Add(ci.ArgAt<PaymentCheckoutRequest>(0)));
+            return requests;
+        }
+
+        private void SetupLastCard()
+        {
+            CheckoutExtension
+                .GetCustomerLastCardAsync(Arg.Any<CustomerLastCardRequest>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(new Command(EnvelopeId.NewId())
+                {
+                    Status = CommandStatus.Success,
+                    Resource = new CustomerLastCardResult { ContractVersion = 1, HasCard = true, Id = CARD_ID, LastFourDigits = "1234" }
+                });
+        }
+
+        private void SetupSavedCard()
+        {
+            CheckoutExtension
+                .PayWithSavedCardAsync(Arg.Any<SavedCardPaymentRequest>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(new Command(EnvelopeId.NewId())
+                {
+                    Status = CommandStatus.Success,
+                    Resource = new SavedCardPaymentResult { ContractVersion = 1, PurchaseId = PURCHASE_ID, Status = SavedCardPaymentResult.STATUS_PROCESSING }
+                });
+        }
+
+        private void SetupDelete()
+        {
+            CheckoutExtension
+                .DeletePaymentNotificationAsync(Arg.Any<string>(), Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(new Command(EnvelopeId.NewId()) { Status = CommandStatus.Success });
+        }
+
+        private Message TextMessage(string text)
+        {
+            return new Message
+            {
+                Id = EnvelopeId.NewId(),
+                From = Message.From,
+                To = Message.To,
+                Content = new PlainText { Text = text },
+                Metadata = new Dictionary<string, string>()
+            };
+        }
+
+        private Message ButtonMessage(string buttonId)
+        {
+            var message = TextMessage("Cart\u00e3o final 1234");
+            message.Metadata["#wa.interactive.button_reply.id"] = buttonId;
+            return message;
         }
 
         [Fact]
@@ -310,10 +714,57 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
         {
             private readonly ConcurrentDictionary<string, Document> _variables =
                 new ConcurrentDictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
+            private readonly ConcurrentDictionary<string, TimeSpan> _expirations =
+                new ConcurrentDictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase);
+            private readonly ConcurrentDictionary<string, TimeSpan> _expiresAt =
+                new ConcurrentDictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase);
+            private TimeSpan _now;
 
             public string Get(string name) => _variables.TryGetValue(name, out var document) ? (document as PlainText)?.Text : null;
 
-            public void Set(string name, string value) => _variables[name] = new PlainText { Text = value };
+            public TimeSpan? GetExpiration(string name) => _expirations.TryGetValue(name, out var expiration) ? expiration : (TimeSpan?)null;
+
+            public void Set(string name, string value) => Store(name, new PlainText { Text = value }, default);
+
+            public void Clear()
+            {
+                _variables.Clear();
+                _expirations.Clear();
+                _expiresAt.Clear();
+            }
+
+            public void AdvanceTime(TimeSpan elapsed)
+            {
+                _now += elapsed;
+                foreach (var entry in _expiresAt)
+                {
+                    if (entry.Value <= _now)
+                    {
+                        Remove(entry.Key);
+                    }
+                }
+            }
+
+            private void Store(string name, Document document, TimeSpan expiration)
+            {
+                _variables[name] = document;
+                if (expiration == default)
+                {
+                    _expirations.TryRemove(name, out _);
+                    _expiresAt.TryRemove(name, out _);
+                    return;
+                }
+
+                _expirations[name] = expiration;
+                _expiresAt[name] = _now + expiration;
+            }
+
+            private void Remove(string name)
+            {
+                _variables.TryRemove(name, out _);
+                _expirations.TryRemove(name, out _);
+                _expiresAt.TryRemove(name, out _);
+            }
 
             public Task<T> GetVariableAsync<T>(Identity identity, string variableName, CancellationToken cancellationToken)
                 where T : Document
@@ -322,26 +773,26 @@ namespace Take.Blip.Builder.UnitTests.Actions.Checkout
             public Task SetVariableAsync<T>(Identity identity, string variableName, T document, CancellationToken cancellationToken, TimeSpan expiration = default)
                 where T : Document
             {
-                _variables[variableName] = document;
+                Store(variableName, document, expiration);
                 return Task.CompletedTask;
             }
 
             public Task SetGlobalVariableAsync<T>(string variableName, T document, CancellationToken cancellationToken, TimeSpan expiration = default)
                 where T : Document
             {
-                _variables[variableName] = document;
+                Store(variableName, document, expiration);
                 return Task.CompletedTask;
             }
 
             public Task DeleteVariableAsync(Identity identity, string variableName, CancellationToken cancellationToken)
             {
-                _variables.TryRemove(variableName, out _);
+                Remove(variableName);
                 return Task.CompletedTask;
             }
 
             public Task DeleteGlobalVariableAsync(string variableName, CancellationToken cancellationToken)
             {
-                _variables.TryRemove(variableName, out _);
+                Remove(variableName);
                 return Task.CompletedTask;
             }
 

@@ -1,0 +1,54 @@
+{
+  "type": "interactive",
+  "interactive": {
+    "type": "order_details",
+    "body": {
+      "text": "Your order details:"
+    },
+    "action": {
+      "name": "review_and_pay",
+      "parameters": {
+        "reference_id": "A-77",
+        "type": "physical-goods",
+        "payment_type": "br",
+        "currency": "BRL",
+        "total_amount": {
+          "value": 9980,
+          "offset": 100
+        },
+        "order": {
+          "status": "pending",
+          "items": [
+            {
+              "retailer_id": "sku-1",
+              "name": "T-shirt",
+              "amount": {
+                "value": 4990,
+                "offset": 100
+              },
+              "quantity": 2
+            }
+          ],
+          "subtotal": {
+            "value": 9980,
+            "offset": 100
+          }
+        },
+        "payment_settings": [
+          {
+            "type": "pix_dynamic_code",
+            "pix_dynamic_code": {
+              "code": "00020126580014br.gov.bcb.pix0136synthetic",
+              "merchant_name": "Store A",
+              "key": "123e4567-e89b-12d3-a456-426614174000",
+              "key_type": "EVP"
+            }
+          }
+        ]
+      }
+    },
+    "footer": {
+      "text": "Thanks for buying!"
+    }
+  }
+}

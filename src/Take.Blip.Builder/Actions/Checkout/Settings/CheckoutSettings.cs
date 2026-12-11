@@ -11,7 +11,7 @@ namespace Take.Blip.Builder.Actions.Checkout.Settings
         /// <summary>The <c>checkout</c> payment provider.</summary>
         public const string PROVIDER_CHECKOUT = "checkout";
 
-        /// <summary>The own payment provider, handled by PAY-32.</summary>
+        /// <summary>The own payment provider: the order is built from the block settings, without any command.</summary>
         public const string PROVIDER_OWN = "ownProvider";
 
         /// <summary>The payment link method.</summary>
@@ -20,8 +20,23 @@ namespace Take.Blip.Builder.Actions.Checkout.Settings
         /// <summary>The Pix method.</summary>
         public const string PAYMENT_METHOD_PIX = "pix";
 
-        /// <summary>The bank slip method, not supported by the Checkout provider.</summary>
+        /// <summary>The bank slip method, only supported by the own provider.</summary>
         public const string PAYMENT_METHOD_BANK_SLIP = "bankSlip";
+
+        /// <summary>The CPF Pix key type of the own provider.</summary>
+        public const string PIX_KEY_TYPE_CPF = "cpf";
+
+        /// <summary>The CNPJ Pix key type of the own provider.</summary>
+        public const string PIX_KEY_TYPE_CNPJ = "cnpj";
+
+        /// <summary>The e-mail Pix key type of the own provider.</summary>
+        public const string PIX_KEY_TYPE_EMAIL = "email";
+
+        /// <summary>The phone Pix key type of the own provider.</summary>
+        public const string PIX_KEY_TYPE_PHONE = "phone";
+
+        /// <summary>The random Pix key type of the own provider.</summary>
+        public const string PIX_KEY_TYPE_RANDOM = "random";
 
         /// <summary>The only supported currency.</summary>
         public const string CURRENCY_BRL = "BRL";
@@ -49,12 +64,14 @@ namespace Take.Blip.Builder.Actions.Checkout.Settings
         public string Provider { get; set; }
 
         /// <summary>
-        /// The merchant identifier, required with the Checkout provider.
+        /// The merchant identifier, required with the Checkout provider and forbidden with the own provider.
         /// </summary>
         public string Merchant { get; set; }
 
         /// <summary>
-        /// The reference id, only used by the own provider. Ignored with Checkout.
+        /// The own provider order number, usually a flow variable already replaced by the engine. Up to 35 letters, digits,
+        /// <c>_</c>, <c>-</c> or <c>.</c>; when empty, <c>REF</c> followed by the Unix time in milliseconds is used.
+        /// Ignored with Checkout.
         /// </summary>
         public string ReferenceId { get; set; }
 
@@ -95,7 +112,8 @@ namespace Take.Blip.Builder.Actions.Checkout.Settings
         public PaymentMethodSettings[] PaymentMethods { get; set; }
 
         /// <summary>
-        /// Whether to offer the saved card. Handled by PAY-32; ignored here.
+        /// Whether to offer the saved card. Only used with the Checkout provider, the payment link method and the WhatsApp
+        /// channel; ignored otherwise.
         /// </summary>
         public bool SavedCardOffer { get; set; }
 
@@ -105,7 +123,7 @@ namespace Take.Blip.Builder.Actions.Checkout.Settings
         public string OutputVariable { get; set; }
 
         /// <summary>
-        /// When notifications are sent: <c>until_24h</c> (default) or <c>in_block</c>.
+        /// When notifications are sent: <c>until_24h</c> (default) or <c>in_block</c>. Ignored with the own provider.
         /// Read as a token so an invalid shape becomes an error output instead of a deserialization exception.
         /// </summary>
         public JToken NotificationScope { get; set; }

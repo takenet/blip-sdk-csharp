@@ -7,7 +7,7 @@ using Takenet.Iris.Messaging.Payment;
 namespace Take.Blip.Builder.Actions.Checkout
 {
     /// <summary>
-    /// Builds the Meta (WhatsApp) order details interactive message for the Checkout provider.
+    /// Builds the Meta (WhatsApp) order details interactive message for the Checkout and the own provider.
     /// </summary>
     internal static class PaymentOrderDetailsFactory
     {
@@ -22,14 +22,14 @@ namespace Take.Blip.Builder.Actions.Checkout
         /// </summary>
         /// <param name="settings">The action settings.</param>
         /// <param name="orderType">The resolved order type (for example <c>digital-goods</c>).</param>
-        /// <param name="requestMethods">The payment method identifiers, in order (<c>payment_link</c>, <c>pix</c>).</param>
-        /// <param name="result">The checkout result returned by the payment application.</param>
+        /// <param name="referenceId">The order number shown to the contact.</param>
+        /// <param name="paymentSettings">One payment setting per configured method, in order.</param>
         /// <param name="items">The normalized product items.</param>
         public static Document Create(
             CheckoutSettings settings,
             string orderType,
-            IReadOnlyList<string> requestMethods,
-            PaymentCheckoutResult result,
+            string referenceId,
+            IReadOnlyList<JsonDocument> paymentSettings,
             IReadOnlyList<PaymentProductItem> items)
         {
             long subtotal = 0;
@@ -47,18 +47,18 @@ namespace Take.Blip.Builder.Actions.Checkout
                 };
             }
 
-            var paymentSettings = new object[requestMethods.Count];
-            for (var i = 0; i < requestMethods.Count; i++)
+            var paymentSettingDocuments = new object[paymentSettings.Count];
+            for (var i = 0; i < paymentSettings.Count; i++)
             {
-                paymentSettings[i] = CreatePaymentSetting(requestMethods[i], result);
+                paymentSettingDocuments[i] = paymentSettings[i];
             }
 
             var parameters = new JsonDocument
             {
-                ["reference_id"] = result.ReferenceId,
+                ["reference_id"] = referenceId,
                 ["type"] = orderType,
                 ["payment_type"] = "br",
-                ["payment_settings"] = paymentSettings,
+                ["payment_settings"] = paymentSettingDocuments,
                 ["currency"] = settings.Currency,
                 ["total_amount"] = CreateMoney(subtotal),
                 ["order"] = new JsonDocument
@@ -99,28 +99,86 @@ namespace Take.Blip.Builder.Actions.Checkout
             };
         }
 
-        private static JsonDocument CreatePaymentSetting(string requestMethod, PaymentCheckoutResult result)
+        /// <summary>
+        /// Creates the payment settings of a Checkout order from the checkout result.
+        /// </summary>
+        /// <param name="requestMethods">The payment method identifiers, in order (<c>payment_link</c>, <c>pix</c>).</param>
+        /// <param name="result">The checkout result returned by the payment application.</param>
+        public static JsonDocument[] CreateCheckoutPaymentSettings(IReadOnlyList<string> requestMethods, PaymentCheckoutResult result)
         {
-            if (string.Equals(requestMethod, PaymentCheckoutRequest.PAYMENT_METHOD_PAYMENT_LINK, StringComparison.Ordinal))
+            var paymentSettings = new JsonDocument[requestMethods.Count];
+            for (var i = 0; i < requestMethods.Count; i++)
             {
-                return new JsonDocument
-                {
-                    ["type"] = "payment_link",
-                    ["payment_link"] = new JsonDocument { ["uri"] = result.PaymentLink }
-                };
+                paymentSettings[i] = string.Equals(requestMethods[i], PaymentCheckoutRequest.PAYMENT_METHOD_PAYMENT_LINK, StringComparison.Ordinal)
+                    ? CreateLinkSetting(result.PaymentLink)
+                    : CreatePixSetting(result.Pix.Code, result.Pix.MerchantName, result.Pix.Key, PIX_KEY_TYPE_CNPJ);
             }
 
-            var pix = result.Pix;
+            return paymentSettings;
+        }
+
+        /// <summary>
+        /// Creates the payment settings of an own provider order from the validated block methods: the link as typed,
+        /// the Pix with <c>key_type</c> mapped from the key type, and the bank slip with digits only.
+        /// </summary>
+        /// <param name="methods">The validated own provider methods, in order.</param>
+        public static JsonDocument[] CreateOwnProviderPaymentSettings(IReadOnlyList<PaymentMethodSettings> methods)
+        {
+            var paymentSettings = new JsonDocument[methods.Count];
+            for (var i = 0; i < methods.Count; i++)
+            {
+                var method = methods[i];
+                switch (method.PaymentMethod)
+                {
+                    case CheckoutSettings.PAYMENT_METHOD_LINK:
+                        paymentSettings[i] = CreateLinkSetting(method.PaymentLink.Trim());
+                        break;
+                    case CheckoutSettings.PAYMENT_METHOD_PIX:
+                        paymentSettings[i] = CreatePixSetting(
+                            method.PixCode.Trim(),
+                            method.BusinessName.Trim(),
+                            method.PixKey.Trim(),
+                            OwnProviderRules.MapPixKeyType(method.PixKeyType));
+                        break;
+                    default:
+                        paymentSettings[i] = CreateBankSlipSetting(OwnProviderRules.DigitsOnly(method.BankSlipCode));
+                        break;
+                }
+            }
+
+            return paymentSettings;
+        }
+
+        private static JsonDocument CreateLinkSetting(string uri)
+        {
+            return new JsonDocument
+            {
+                ["type"] = "payment_link",
+                ["payment_link"] = new JsonDocument { ["uri"] = uri }
+            };
+        }
+
+        private static JsonDocument CreatePixSetting(string code, string merchantName, string key, string keyType)
+        {
             return new JsonDocument
             {
                 ["type"] = "pix_dynamic_code",
                 ["pix_dynamic_code"] = new JsonDocument
                 {
-                    ["code"] = pix.Code,
-                    ["merchant_name"] = pix.MerchantName,
-                    ["key"] = pix.Key,
-                    ["key_type"] = PIX_KEY_TYPE_CNPJ
+                    ["code"] = code,
+                    ["merchant_name"] = merchantName,
+                    ["key"] = key,
+                    ["key_type"] = keyType
                 }
+            };
+        }
+
+        private static JsonDocument CreateBankSlipSetting(string digitableLine)
+        {
+            return new JsonDocument
+            {
+                ["type"] = "boleto",
+                ["boleto"] = new JsonDocument { ["digitable_line"] = digitableLine }
             };
         }
 
