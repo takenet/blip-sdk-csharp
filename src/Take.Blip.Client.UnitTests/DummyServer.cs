@@ -24,7 +24,7 @@ namespace Take.Blip.Client.UnitTests
         private static readonly SemaphoreSlim ListenerSemaphore = new SemaphoreSlim(1, 1);
 
         public DummyServer()
-            : this(new Uri("net.tcp://localhost:443"))
+            : this(new Uri("net.tcp://localhost:50443"))
         {
 
         }
@@ -50,7 +50,15 @@ namespace Take.Blip.Client.UnitTests
         {
             await ListenerSemaphore.WaitAsync(cancellationToken);
 
-            await _transportListener.StartAsync();
+            try
+            {
+                await _transportListener.StartAsync();
+            }
+            catch
+            {
+                ListenerSemaphore.Release();
+                throw;
+            }
 
             ProducerConsumer.CreateAsync(
                 c => _transportListener.AcceptTransportAsync(c),

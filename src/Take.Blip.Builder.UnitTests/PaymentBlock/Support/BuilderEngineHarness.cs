@@ -20,6 +20,7 @@ using Take.Blip.Client.Extensions.ArtificialIntelligence;
 using Take.Blip.Client.Extensions.Broadcast;
 using Take.Blip.Client.Extensions.Bucket;
 using Take.Blip.Client.Extensions.Builder;
+using Take.Blip.Client.Extensions.Checkout;
 using Take.Blip.Client.Extensions.Contacts;
 using Take.Blip.Client.Extensions.ContactsJourney;
 using Take.Blip.Client.Extensions.Context;
@@ -271,6 +272,7 @@ namespace Take.Blip.Builder.UnitTests.PaymentBlock.Support
             container.RegisterSingleton(() => Substitute.For<IHelpDeskExtension>());
             container.RegisterSingleton(() => Substitute.For<ITunnelExtension>());
             container.RegisterSingleton(() => Substitute.For<IBuilderExtension>());
+            container.RegisterSingleton(() => Substitute.For<ICheckoutExtension>());
             return container;
         }
 

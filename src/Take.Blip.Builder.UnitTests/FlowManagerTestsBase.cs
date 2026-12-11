@@ -17,6 +17,7 @@ using Take.Blip.Client.Extensions.ArtificialIntelligence;
 using Take.Blip.Client.Extensions.Broadcast;
 using Take.Blip.Client.Extensions.Bucket;
 using Take.Blip.Client.Extensions.Builder;
+using Take.Blip.Client.Extensions.Checkout;
 using Take.Blip.Client.Extensions.Contacts;
 using Take.Blip.Client.Extensions.ContactsJourney;
 using Take.Blip.Client.Extensions.EventTracker;
@@ -41,6 +42,7 @@ namespace Take.Blip.Builder.UnitTests
             ContactExtension = Substitute.For<IContactExtension>();
             HelpDeskExtension = Substitute.For<IHelpDeskExtension>();
             TunnelExtension = Substitute.For<ITunnelExtension>();
+            CheckoutExtension = Substitute.For<ICheckoutExtension>();
             BuilderExtension = Substitute.For<IBuilderExtension>(); 
             Sender = Substitute.For<ISender>();
             StateManager = Substitute.For<IStateManager>();
@@ -121,6 +123,8 @@ namespace Take.Blip.Builder.UnitTests
 
         public ITunnelExtension TunnelExtension { get; set; }
 
+        public ICheckoutExtension CheckoutExtension { get; set; }
+
         public ISender Sender { get; set; }
 
         public IBuilderExtension BuilderExtension { get; set; }
@@ -163,6 +167,11 @@ namespace Take.Blip.Builder.UnitTests
             container.RegisterSingleton(() => ContactExtension);
             container.RegisterSingleton(() => HelpDeskExtension);
             container.RegisterSingleton(() => TunnelExtension);
+            if (CheckoutExtension != null)
+            {
+                container.RegisterSingleton(() => CheckoutExtension);
+            }
+
             container.RegisterSingleton(() => ContextProvider);
             container.RegisterSingleton(() => Sender);
             container.RegisterSingleton(() => StateManager);

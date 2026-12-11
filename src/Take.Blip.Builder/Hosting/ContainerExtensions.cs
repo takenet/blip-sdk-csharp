@@ -5,6 +5,7 @@ using Lime.Protocol.Serialization.Newtonsoft;
 using Serilog;
 using SimpleInjector;
 using Take.Blip.Builder.Actions;
+using Take.Blip.Builder.Actions.Checkout;
 using Take.Blip.Builder.Actions.CreateTicket;
 using Take.Blip.Builder.Actions.DeleteVariable;
 using Take.Blip.Builder.Actions.ExecuteScript;
@@ -34,6 +35,7 @@ using Take.Blip.Builder.Variables;
 using Take.Blip.Client;
 using Take.Blip.Client.Content;
 using Take.Blip.Client.Extensions;
+using Take.Blip.Client.Extensions.Checkout;
 using Take.Elephant;
 
 namespace Take.Blip.Builder.Hosting
@@ -106,6 +108,17 @@ namespace Take.Blip.Builder.Hosting
                     typeof(PassThreadControlAction),
                     typeof(TakeThreadControlAction)
                  });
+
+            container.Collection.Append<IAction, CheckoutAction>(Lifestyle.Singleton);
+            container.ResolveUnregisteredType += (sender, e) =>
+            {
+                // Hosts that do not register the checkout extension must still build every action.
+                if (!e.Handled && e.UnregisteredServiceType == typeof(ICheckoutExtension))
+                {
+                    e.Register(Lifestyle.Singleton.CreateRegistration<ICheckoutExtension>(
+                        () => new CheckoutExtension(container.GetInstance<ISender>()), container));
+                }
+            };
 
             return container;
         }
