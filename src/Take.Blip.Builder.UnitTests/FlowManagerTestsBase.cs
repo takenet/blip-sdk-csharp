@@ -17,13 +17,13 @@ using Take.Blip.Client.Extensions.ArtificialIntelligence;
 using Take.Blip.Client.Extensions.Broadcast;
 using Take.Blip.Client.Extensions.Bucket;
 using Take.Blip.Client.Extensions.Builder;
+using Take.Blip.Client.Extensions.Checkout;
 using Take.Blip.Client.Extensions.Contacts;
 using Take.Blip.Client.Extensions.ContactsJourney;
 using Take.Blip.Client.Extensions.EventTracker;
 using Take.Blip.Client.Extensions.HelpDesk;
 using Take.Blip.Client.Extensions.Scheduler;
 using Take.Blip.Client.Extensions.Tunnel;
-using Take.Blip.Client.Extensions.Builder.Checkout;
 
 #pragma warning disable 4014
 

@@ -20,7 +20,7 @@ using Take.Blip.Client.Extensions.ArtificialIntelligence;
 using Take.Blip.Client.Extensions.Broadcast;
 using Take.Blip.Client.Extensions.Bucket;
 using Take.Blip.Client.Extensions.Builder;
-using Take.Blip.Client.Extensions.Builder.Checkout;
+using Take.Blip.Client.Extensions.Checkout;
 using Take.Blip.Client.Extensions.Contacts;
 using Take.Blip.Client.Extensions.ContactsJourney;
 using Take.Blip.Client.Extensions.Context;

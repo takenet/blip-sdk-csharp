@@ -35,7 +35,7 @@ using Take.Blip.Builder.Variables;
 using Take.Blip.Client;
 using Take.Blip.Client.Content;
 using Take.Blip.Client.Extensions;
-using Take.Blip.Client.Extensions.Builder.Checkout;
+using Take.Blip.Client.Extensions.Checkout;
 using Take.Elephant;
 
 namespace Take.Blip.Builder.Hosting
