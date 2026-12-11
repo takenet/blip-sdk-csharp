@@ -5,7 +5,7 @@ using Lime.Protocol;
 using NSubstitute;
 using Shouldly;
 using Take.Blip.Client;
-using Take.Blip.Client.Extensions.Builder.Checkout;
+using Take.Blip.Client.Extensions.Checkout;
 using Takenet.Iris.Messaging.Payment;
 using Xunit;
 

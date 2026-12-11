@@ -15,7 +15,7 @@ using Take.Blip.Builder.Hosting;
 using Take.Blip.Builder.Utils;
 using Take.Blip.Client;
 using Take.Blip.Client.Extensions.Bucket;
-using Take.Blip.Client.Extensions.Builder.Checkout;
+using Take.Blip.Client.Extensions.Checkout;
 using Takenet.Iris.Messaging.Payment;
 using Xunit;
 

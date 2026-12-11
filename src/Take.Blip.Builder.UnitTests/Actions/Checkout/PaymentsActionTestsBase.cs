@@ -15,7 +15,7 @@ using Take.Blip.Builder.Hosting;
 using Take.Blip.Builder.Models;
 using Take.Blip.Client;
 using Take.Blip.Client.Extensions;
-using Take.Blip.Client.Extensions.Builder.Checkout;
+using Take.Blip.Client.Extensions.Checkout;
 using Takenet.Iris.Messaging.Payment;
 
 namespace Take.Blip.Builder.UnitTests.Actions.Checkout

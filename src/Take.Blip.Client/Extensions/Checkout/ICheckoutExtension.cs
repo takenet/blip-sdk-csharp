@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Lime.Protocol;
 using Takenet.Iris.Messaging.Payment;
 
-namespace Take.Blip.Client.Extensions.Builder.Checkout
+namespace Take.Blip.Client.Extensions.Checkout
 {
     /// <summary>
     /// Defines the client for the payment checkout commands, handled by the payment application through the Iris server.

@@ -11,7 +11,7 @@ using Newtonsoft.Json.Linq;
 using Take.Blip.Builder.Actions.Checkout.Settings;
 using Take.Blip.Builder.Hosting;
 using Take.Blip.Client;
-using Take.Blip.Client.Extensions.Builder.Checkout;
+using Take.Blip.Client.Extensions.Checkout;
 using Takenet.Iris.Messaging.Payment;
 
 namespace Take.Blip.Builder.Actions.Checkout
